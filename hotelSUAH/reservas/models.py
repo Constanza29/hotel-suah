@@ -83,6 +83,7 @@ class Abono(models.Model):
     descripcion = models.CharField(max_length=200)
     monto = models.DecimalField(max_digits=10, decimal_places=0)
     metodo_pago = models.CharField(max_length=50, default='Efectivo/Transferencia')
+    registrado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='abonos_registrados')
     fecha = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

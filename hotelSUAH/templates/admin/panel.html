@@ -1352,7 +1352,7 @@
               <i class="bi bi-wallet2 me-1"></i>Historial de Pagos y Abonos 
             </div>
             <ul class="list-group list-group-flush small">
-              ${f.payments.length > 0 ? f.payments.map(p => `<li class="list-group-item d-flex justify-content-between py-1.5 text-success"><span>${p.desc}</span> <strong>-$${p.amount.toLocaleString()}</strong></li>`).join('') : '<li class="list-group-item text-muted py-2 fst-italic">No hay abonos registrados</li>'}
+              ${f.payments.length > 0 ? f.payments.map(p => `<li class="list-group-item d-flex justify-content-between align-items-start py-1.5 text-success"><div><span class="fw-semibold d-block">${p.desc}</span><small class="text-muted" style="font-size:0.72rem;"><i class="bi bi-clock me-1"></i>${p.fecha || ''} · <i class="bi bi-person-badge me-1"></i>Cajero: ${p.cajero || 'Sistema'}</small></div> <strong class="ms-2">-$${p.amount.toLocaleString()}</strong></li>`).join('') : '<li class="list-group-item text-muted py-2 fst-italic">No hay abonos registrados</li>'}
             </ul>
             <div class="card-footer bg-light d-flex justify-content-between fw-bold py-2 small">
               <span>Total Abonos:</span> <span class="text-success">$${f.total_payments.toLocaleString()} CLP</span>
@@ -1372,8 +1372,8 @@
                 </button>
               </div>
               <div class="col-6">
-                <button onclick="abrirModalAbono('${data.numero}', ${f.balance}, 'abono')" class="btn btn-outline-warning text-dark w-100 fw-bold btn-sm py-2">
-                  <i class="bi bi-cash me-1"></i> Abonar Parcial
+                <button onclick="abrirModalAbono('${data.numero}', ${f.balance}, 'abono')" class="btn ${f.balance > 0 ? 'btn-outline-warning text-dark' : 'btn-outline-secondary disabled'} w-100 fw-bold btn-sm py-2" ${f.balance <= 0 ? 'disabled title="Folio liquidado ($0 CLP)"' : ''}>
+                  <i class="bi bi-cash me-1"></i> ${f.balance > 0 ? 'Abonar Parcial' : 'Folio Liquidado'}
                 </button>
               </div>
             </div>

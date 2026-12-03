@@ -1525,6 +1525,12 @@
                   <div class="small ${r.saldo > 0 ? 'text-danger' : 'text-success'} fw-bold">Saldo: $${Number(r.saldo).toLocaleString()} CLP</div>
                 </div>
               </div>
+              ${r.pagos && r.pagos.length > 0 ? `
+                <div class="bg-light rounded-2 p-2 mb-2 border" style="font-size: 0.76rem;">
+                  <div class="fw-bold text-secondary mb-1"><i class="bi bi-wallet2 me-1"></i>Historial de Pagos Registrados:</div>
+                  ${r.pagos.map(pg => `<div class="d-flex justify-content-between text-success"><span>${pg.fecha} · ${pg.desc}</span><strong>-$${Number(pg.monto).toLocaleString()}</strong></div>`).join('')}
+                </div>
+              ` : ''}
               <div class="d-flex flex-wrap gap-2 pt-2 border-top">
                 <a href="${r.pdf_url}" target="_blank" class="btn btn-outline-dark btn-sm fw-bold">
                   <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Descargar PDF

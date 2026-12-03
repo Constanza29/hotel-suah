@@ -721,7 +721,13 @@ def get_room_folio(request, numero):
             'checkout': reserva_activa.fecha_checkout.strftime('%d/%m/%Y'),
             'noches': dias,
             'cargos': [{'desc': c.descripcion, 'amount': int(c.monto)} for c in f.cargos.all()],
-            'payments': [{'desc': a.descripcion, 'amount': int(a.monto)} for a in f.abonos.all()],
+            'payments': [{
+                'desc': a.descripcion,
+                'amount': int(a.monto),
+                'metodo': a.metodo_pago,
+                'fecha': timezone.localtime(a.fecha).strftime('%d/%m/%Y %H:%M'),
+                'cajero': (a.registrado_por.get_full_name() or a.registrado_por.username) if a.registrado_por else ('Webpay Online' if 'Webpay' in a.metodo_pago else 'Recepción / Sistema'),
+            } for a in f.abonos.select_related('registrado_por').order_by('-fecha')],
             'total_charges': int(f.total_cargos),
             'total_payments': int(f.total_abonos),
             'balance': int(f.saldo_pendiente)
@@ -765,14 +771,28 @@ def abonar_folio(request, numero):
     hab = get_object_or_404(Habitación, numero=numero)
     reserva = hab.reservas.filter(estado__in=['Confirmada', 'CheckIn']).last()
     if not reserva or not hasattr(reserva, 'folio'):
-        return JsonResponse({'status': 'error', 'message': 'No hay folio activo.'}, status=400)
+        return JsonResponse({'status': 'error', 'message': 'El folio ya se encuentra cerrado o no existe una estadía activa.'}, status=409)
+
+    if not reserva.folio.abierto or reserva.folio.saldo_pendiente <= 0:
+        return JsonResponse({'status': 'error', 'message': 'Operación rechazada (409): el folio ya está cerrado o liquidado ($0 CLP). No admite nuevos pagos.'}, status=409)
 
     data = json.loads(request.body)
-    monto = int(data.get('monto', 0))
+    try:
+        monto = int(data.get('monto', 0))
+    except (TypeError, ValueError):
+        return JsonResponse({'status': 'error', 'message': 'Formato numérico inválido.'}, status=400)
+
     if monto <= 0:
         return JsonResponse({'status': 'error', 'message': 'El monto a abonar debe ser mayor a cero.'}, status=400)
 
-    Abono.objects.create(folio=reserva.folio, descripcion='Abono en Caja', monto=monto)
+    metodo = data.get('metodo', 'Efectivo en Caja')
+    Abono.objects.create(
+        folio=reserva.folio,
+        descripcion=f'Abono en Caja ({metodo})',
+        monto=monto,
+        metodo_pago=metodo,
+        registrado_por=request.user,
+    )
     return JsonResponse({'status': 'ok', 'message': 'Abono registrado con éxito.'})
 
 
@@ -1411,6 +1431,12 @@ def huesped_mis_reservas_api(request):
             'es_mismo_dia': (r.estado in ['Confirmada', 'Pendiente'] and r.fecha_checkin <= hoy),
             'puede_modificar': puede_modificar,
             'pdf_url': f'/comprobante/pdf/{r.codigo_reserva}/',
+            'pagos': [{
+                'desc': a.descripcion,
+                'monto': int(a.monto),
+                'metodo': a.metodo_pago,
+                'fecha': timezone.localtime(a.fecha).strftime('%d/%m/%Y %H:%M'),
+            } for a in folio.abonos.all().order_by('-fecha')] if folio else [],
         })
     return JsonResponse({'status': 'ok', 'reservas': lista})
 
