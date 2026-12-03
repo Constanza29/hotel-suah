@@ -1,0 +1,49 @@
+# ==========================================================
+# Docker Compose - Stack Completo Hotel SUAH (Web + MySQL)
+# Uso: docker compose up --build
+# ==========================================================
+services:
+  db:
+    image: mysql:8.0
+    container_name: suah_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: suah_hotel_db
+      MYSQL_USER: suah_user
+      MYSQL_PASSWORD: SuahDocker2026!
+      MYSQL_ROOT_PASSWORD: SuahRoot2026!
+    volumes:
+      - suah_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    build: .
+    container_name: suah_web
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: suah-docker-secret-key-2026
+      DEBUG: "False"
+      ALLOWED_HOSTS: "*"
+      USE_HTTPS: "False"
+      DB_ENGINE: mysql
+      DB_NAME: suah_hotel_db
+      DB_USER: suah_user
+      DB_PASSWORD: SuahDocker2026!
+      DB_HOST: db
+      DB_PORT: "3306"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python poblar_datos.py &&
+             gunicorn --workers 3 --bind 0.0.0.0:8000 hotelSUAH.wsgi:application"
+
+volumes:
+  suah_mysql_data:

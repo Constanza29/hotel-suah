@@ -1,0 +1,13 @@
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+.env.local
+db.sqlite3
+staticfiles/
+.git/
+.vscode/
+*.bat
+*.sh
