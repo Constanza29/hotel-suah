@@ -4,7 +4,8 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User, Group
 from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse, HttpResponseForbidden
+import random
+from django.http import JsonResponse, HttpResponseForbidden, HttpResponse
 from django.views.decorators.http import require_POST
 from django.db import transaction
 from django.utils import timezone
@@ -16,6 +17,13 @@ from core.security_validators import validar_politica_contrasena_chile
 from core.rut_and_email_validators import validar_documento_identidad, validar_correo_real, validar_telefono_chileno
 from core.mfa_service import generar_datos_mfa, validar_codigo_mfa
 from core.webpay_service import iniciar_pago_webpay, confirmar_pago_webpay
+from core.pdf_service import generar_comprobante_folio_pdf
+from core.email_service import (
+    notificar_nueva_reserva,
+    notificar_pago_webpay,
+    notificar_cancelacion_reserva,
+    notificar_recuperacion_clave,
+)
 
 
 def es_recepcionista(user):
@@ -94,12 +102,14 @@ def index(request):
     tipos = TipoHabitacion.objects.all()
     habitaciones = Habitación.objects.all()
     cliente_nombre = None
+    cliente_obj = None
     reserva_activa = None
     reserva_futura = None
     folio_huesped = None
 
     if request.user.is_authenticated:
         c = Cliente.objects.filter(email=request.user.email).first()
+        cliente_obj = c
         cliente_nombre = c.nombre_completo if c else request.user.first_name or request.user.username
 
         if c:
@@ -124,6 +134,7 @@ def index(request):
         'tipos': tipos,
         'habitaciones': habitaciones,
         'cliente_nombre': cliente_nombre,
+        'cliente_obj': cliente_obj,
         'reserva_activa': reserva_activa,
         'reserva_futura': reserva_futura,
         'folio_huesped': folio_huesped,
@@ -188,6 +199,10 @@ def cliente_registro_api(request):
     password = data.get('password', '')
     password_confirm = data.get('password_confirm', '')
 
+    acepto_terminos = data.get('acepto_terminos', False)
+    if not acepto_terminos:
+        return JsonResponse({'status': 'error', 'message': 'Debes aceptar los Términos y Condiciones y la Política de Privacidad (Ley N° 19.628) para registrarte.'}, status=400)
+
     if not nombre or not email or not password or not password_confirm:
         return JsonResponse({'status': 'error', 'message': 'Todos los campos obligatorios deben ser completados.'}, status=400)
 
@@ -217,7 +232,15 @@ def cliente_registro_api(request):
         user = User.objects.create_user(username=email, email=email, password=password, first_name=nombre)
         grupo_cliente, _ = Group.objects.get_or_create(name='cliente')
         user.groups.add(grupo_cliente)
-        Cliente.objects.create(user=user, nombre_completo=nombre, email=email, telefono=telefono, rut=rut)
+        Cliente.objects.create(
+            user=user,
+            nombre_completo=nombre,
+            email=email,
+            telefono=telefono,
+            rut=rut,
+            acepto_terminos=True,
+            fecha_aceptacion_terminos=timezone.now(),
+        )
 
     return JsonResponse({'status': 'ok', 'message': '¡Cuenta creada con éxito! Ahora puedes iniciar sesión de forma segura.'})
 
@@ -301,6 +324,9 @@ def reservar_publico_api(request):
     checkin_str = data.get('checkin')
     checkout_str = data.get('checkout')
 
+    if data.get('acepto_terminos') is False:
+        return JsonResponse({'status': 'error', 'message': 'Debes aceptar los Términos y Condiciones de estadía para confirmar tu reserva.'}, status=400)
+
     if not checkin_str or not checkout_str:
         return JsonResponse({'status': 'error', 'message': 'Debes especificar las fechas de llegada y salida para reservar.'}, status=400)
 
@@ -373,8 +399,9 @@ def reservar_publico_api(request):
             hab.estado = 'Ocupada'
             hab.save()
 
+    notificar_nueva_reserva(reserva)
     msg_extra = "¡Tu estadía comienza hoy! Puedes acceder a los servicios de habitación." if es_hoy else f"Tu reserva futura quedó confirmada para el {f_in.strftime('%d/%m/%Y')}."
-    return JsonResponse({'status': 'ok', 'message': f'¡Reserva {codigo} creada con éxito! {msg_extra}'})
+    return JsonResponse({'status': 'ok', 'codigo_reserva': codigo, 'message': f'¡Reserva {codigo} creada con éxito! {msg_extra}'})
 
 
 @login_required
@@ -506,8 +533,9 @@ def webpay_retorno_view(request):
                             folio=folio,
                             descripcion=f'Pago Online Transbank Webpay Plus (Aut: {auth_code})',
                             monto=amount,
-                            metodo_pago='Webpay Plus Developers'
+                            metodo_pago='Webpay Plus'
                         )
+                    notificar_pago_webpay(folio.reserva, amount, auth_code)
             if 'webpay_pending' in request.session:
                 del request.session['webpay_pending']
 
@@ -1254,4 +1282,260 @@ def crear_personal_api(request):
     return JsonResponse({
         'status': 'ok',
         'message': f'Empleado/a {nombre} {apellido} registrado/a exitosamente en el área de {rol.capitalize()}.'
+    })
+
+
+# ========================================================
+# RELEASE FINAL: PDF, RECUPERACIÓN SMTP Y PORTAL HUÉSPED
+# ========================================================
+
+@login_required
+def descargar_comprobante_pdf(request, codigo_reserva):
+    reserva = get_object_or_404(Reserva.objects.select_related('cliente', 'habitacion__tipo'), codigo_reserva=codigo_reserva)
+
+    es_staff = es_recepcionista(request.user)
+    es_dueno = (reserva.cliente.email.lower() == (request.user.email or '').lower())
+    if not (es_staff or es_dueno):
+        return HttpResponseForbidden("Acceso denegado: no tiene permisos para descargar este comprobante.")
+
+    try:
+        pdf_bytes = generar_comprobante_folio_pdf(reserva)
+    except Exception:
+        return JsonResponse({'status': 'error', 'message': 'No se pudo generar el comprobante PDF en este momento. Intente nuevamente.'}, status=500)
+
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="Comprobante_SUAH_{reserva.codigo_reserva}.pdf"'
+    return response
+
+
+@require_POST
+def cliente_recuperar_clave_api(request):
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'message': 'Datos inválidos.'}, status=400)
+
+    email = data.get('email', '').strip().lower()
+    if not email:
+        return JsonResponse({'status': 'error', 'message': 'Ingresa el correo electrónico registrado en tu cuenta.'}, status=400)
+
+    user = User.objects.filter(email=email).first() or User.objects.filter(username=email).first()
+    if user:
+        codigo = f"{random.randint(100000, 999999)}"
+        expira_ts = int(timezone.now().timestamp()) + 900  # 15 minutos
+        request.session['pwd_reset_data'] = {
+            'user_id': user.id,
+            'email': email,
+            'codigo': codigo,
+            'expira_ts': expira_ts,
+        }
+        nombre = user.first_name or user.username
+        notificar_recuperacion_clave(email, nombre, codigo)
+
+    # Respuesta uniforme OWASP (no revela si el correo existe o no en la BD)
+    return JsonResponse({
+        'status': 'ok',
+        'message': 'Si el correo está registrado, enviamos un código temporal de 6 dígitos (válido por 15 minutos). Revisa tu bandeja de entrada.'
+    })
+
+
+@require_POST
+def cliente_restablecer_clave_api(request):
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'message': 'Datos inválidos.'}, status=400)
+
+    email = data.get('email', '').strip().lower()
+    codigo = data.get('codigo', '').strip()
+    nueva_clave = data.get('password', '')
+    confirmar_clave = data.get('password_confirm', '')
+
+    reset_info = request.session.get('pwd_reset_data')
+    if not reset_info or reset_info.get('email') != email:
+        return JsonResponse({'status': 'error', 'message': 'No existe una solicitud de recuperación activa para este correo.'}, status=400)
+
+    if int(timezone.now().timestamp()) > int(reset_info.get('expira_ts', 0)):
+        del request.session['pwd_reset_data']
+        return JsonResponse({'status': 'error', 'message': 'El código temporal ha expirado. Solicita uno nuevo.'}, status=400)
+
+    if codigo != reset_info.get('codigo'):
+        return JsonResponse({'status': 'error', 'message': 'El código de verificación ingresado es incorrecto.'}, status=400)
+
+    errores_clave = validar_politica_contrasena_chile(nueva_clave, confirmar_clave)
+    if errores_clave:
+        return JsonResponse({'status': 'error', 'message': ' | '.join(errores_clave)}, status=400)
+
+    user = User.objects.filter(id=reset_info.get('user_id')).first()
+    if not user:
+        return JsonResponse({'status': 'error', 'message': 'Cuenta de usuario no encontrada.'}, status=400)
+
+    user.set_password(nueva_clave)
+    user.save()
+    del request.session['pwd_reset_data']
+
+    return JsonResponse({'status': 'ok', 'message': '¡Contraseña restablecida con éxito! Ya puedes iniciar sesión con tu nueva clave.'})
+
+
+@login_required
+def huesped_mis_reservas_api(request):
+    sincronizar_reservas_y_habitaciones_automatico()
+    hoy = datetime.date.today()
+    c = Cliente.objects.filter(email=request.user.email).first()
+    if not c:
+        return JsonResponse({'status': 'ok', 'reservas': []})
+
+    reservas = Reserva.objects.filter(cliente=c).select_related('habitacion__tipo').order_by('-fecha_creacion')
+    lista = []
+    for r in reservas:
+        folio = getattr(r, 'folio', None)
+        total = int(folio.total_cargos) if folio else 0
+        abonos = int(folio.total_abonos) if folio else 0
+        saldo = int(folio.saldo_pendiente) if folio else 0
+        puede_cancelar_gratis = (r.estado in ['Confirmada', 'Pendiente'] and r.fecha_checkin > hoy)
+        puede_modificar = (r.estado in ['Confirmada', 'Pendiente'] and r.fecha_checkin > hoy)
+        lista.append({
+            'codigo': r.codigo_reserva,
+            'habitacion': r.habitacion.numero,
+            'tipo': r.habitacion.tipo.nombre,
+            'checkin': r.fecha_checkin.strftime('%d/%m/%Y'),
+            'checkout': r.fecha_checkout.strftime('%d/%m/%Y'),
+            'checkin_iso': r.fecha_checkin.strftime('%Y-%m-%d'),
+            'checkout_iso': r.fecha_checkout.strftime('%Y-%m-%d'),
+            'estado': r.estado,
+            'estado_label': r.get_estado_display(),
+            'total': total,
+            'abonos': abonos,
+            'saldo': saldo,
+            'puede_cancelar_gratis': puede_cancelar_gratis,
+            'es_mismo_dia': (r.estado in ['Confirmada', 'Pendiente'] and r.fecha_checkin <= hoy),
+            'puede_modificar': puede_modificar,
+            'pdf_url': f'/comprobante/pdf/{r.codigo_reserva}/',
+        })
+    return JsonResponse({'status': 'ok', 'reservas': lista})
+
+
+@login_required
+@require_POST
+def huesped_perfil_api(request):
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'message': 'Datos inválidos.'}, status=400)
+
+    nombre = data.get('nombre', '').strip()
+    telefono = data.get('telefono', '').strip()
+
+    if len(nombre) < 3:
+        return JsonResponse({'status': 'error', 'message': 'Ingresa tu nombre completo (mínimo 3 caracteres).'}, status=400)
+
+    tel_valido, msg_tel, tel_fmt = validar_telefono_chileno(telefono)
+    if not tel_valido:
+        return JsonResponse({'status': 'error', 'message': msg_tel}, status=400)
+
+    c = Cliente.objects.filter(email=request.user.email).first()
+    with transaction.atomic():
+        request.user.first_name = nombre
+        request.user.save()
+        if c:
+            c.nombre_completo = nombre
+            c.telefono = tel_fmt
+            c.save()
+
+    return JsonResponse({'status': 'ok', 'message': '¡Perfil actualizado correctamente!', 'nombre': nombre, 'telefono': tel_fmt})
+
+
+@login_required
+@require_POST
+def huesped_cancelar_reserva_api(request, codigo_reserva):
+    hoy = datetime.date.today()
+    reserva = get_object_or_404(Reserva, codigo_reserva=codigo_reserva)
+
+    es_staff = es_recepcionista(request.user)
+    es_dueno = (reserva.cliente.email.lower() == (request.user.email or '').lower())
+    if not (es_staff or es_dueno):
+        return HttpResponseForbidden("Acceso denegado.")
+
+    if reserva.estado not in ['Confirmada', 'Pendiente']:
+        return JsonResponse({'status': 'error', 'message': f'No es posible cancelar una reserva en estado "{reserva.get_estado_display()}".'}, status=400)
+
+    # Política PS-61 vs PS-62: Cancelación anticipada gratuita (> 0 días); mismo día bloqueada en autoservicio
+    if reserva.fecha_checkin <= hoy and not es_staff:
+        return JsonResponse({
+            'status': 'error',
+            'message': 'Cancelación fuera de plazo: las reservas con llegada hoy no admiten cancelación gratuita web. Comunícate con Recepción (+56 2 2372 4000).'
+        }, status=400)
+
+    with transaction.atomic():
+        reserva.estado = 'Cancelada'
+        reserva.save()
+        if hasattr(reserva, 'folio'):
+            reserva.folio.abierto = False
+            reserva.folio.fecha_cierre = timezone.now()
+            reserva.folio.save()
+        if reserva.habitacion.estado == 'Ocupada' and not reserva.habitacion.reservas.filter(estado__in=['CheckIn']).exists():
+            reserva.habitacion.estado = 'Disponible'
+            reserva.habitacion.save()
+
+    notificar_cancelacion_reserva(reserva)
+    return JsonResponse({'status': 'ok', 'message': f'Reserva {reserva.codigo_reserva} cancelada sin penalidad. Se envió confirmación a tu correo.'})
+
+
+@login_required
+@require_POST
+def huesped_modificar_reserva_api(request, codigo_reserva):
+    hoy = datetime.date.today()
+    reserva = get_object_or_404(Reserva.objects.select_related('habitacion__tipo'), codigo_reserva=codigo_reserva)
+
+    es_staff = es_recepcionista(request.user)
+    es_dueno = (reserva.cliente.email.lower() == (request.user.email or '').lower())
+    if not (es_staff or es_dueno):
+        return HttpResponseForbidden("Acceso denegado.")
+
+    if reserva.estado not in ['Confirmada', 'Pendiente']:
+        return JsonResponse({'status': 'error', 'message': 'Solo se pueden modificar reservas confirmadas antes del Check-In.'}, status=400)
+
+    try:
+        data = json.loads(request.body)
+        f_in = datetime.datetime.strptime(data.get('checkin', ''), '%Y-%m-%d').date()
+        f_out = datetime.datetime.strptime(data.get('checkout', ''), '%Y-%m-%d').date()
+    except (json.JSONDecodeError, ValueError):
+        return JsonResponse({'status': 'error', 'message': 'Fechas inválidas. Selecciona llegada y salida correctas.'}, status=400)
+
+    if f_in < hoy:
+        return JsonResponse({'status': 'error', 'message': 'La nueva fecha de llegada no puede ser anterior al día de hoy.'}, status=400)
+    if f_out <= f_in:
+        return JsonResponse({'status': 'error', 'message': 'La nueva fecha de salida debe ser posterior a la llegada.'}, status=400)
+
+    # Validar solapamiento excluyendo la propia reserva (PS-20 vs PS-21)
+    conflicto = Reserva.objects.filter(
+        habitacion=reserva.habitacion,
+        estado__in=['Confirmada', 'CheckIn'],
+        fecha_checkin__lt=f_out,
+        fecha_checkout__gt=f_in,
+    ).exclude(id=reserva.id).exists()
+
+    if conflicto:
+        return JsonResponse({
+            'status': 'error',
+            'message': f'Conflicto de disponibilidad: la habitación #{reserva.habitacion.numero} ya está reservada en las fechas solicitadas.'
+        }, status=400)
+
+    noches = max(1, (f_out - f_in).days)
+    nuevo_monto = reserva.habitacion.tipo.precio_base * noches
+
+    with transaction.atomic():
+        reserva.fecha_checkin = f_in
+        reserva.fecha_checkout = f_out
+        reserva.save()
+        if hasattr(reserva, 'folio'):
+            cargo_aloj = reserva.folio.cargos.filter(descripcion__icontains='Alojamiento').first()
+            if cargo_aloj:
+                cargo_aloj.descripcion = f"Alojamiento {reserva.habitacion.tipo.nombre} ({noches} noche{'s' if noches > 1 else ''}: {f_in.strftime('%d/%m')} al {f_out.strftime('%d/%m')})"
+                cargo_aloj.monto = nuevo_monto
+                cargo_aloj.save()
+
+    return JsonResponse({
+        'status': 'ok',
+        'message': f'¡Reserva {reserva.codigo_reserva} reprogramada al {f_in.strftime("%d/%m/%Y")} - {f_out.strftime("%d/%m/%Y")} (${int(nuevo_monto):,} CLP)!'
     })

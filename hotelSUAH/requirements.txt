@@ -4,6 +4,7 @@ python-dotenv
 PyOTP
 qrcode
 pillow
+reportlab
 colorama
 transbank-sdk
 tzdata

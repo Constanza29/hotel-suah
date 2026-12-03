@@ -9,9 +9,16 @@ urlpatterns = [
     path('api/cliente/registro/', views.cliente_registro_api, name='cliente_registro_api'),
     path('api/cliente/login/', views.cliente_login_api, name='cliente_login_api'),
     path('api/cliente/logout/', views.cliente_logout_api, name='cliente_logout_api'),
+    path('api/cliente/recuperar-clave/', views.cliente_recuperar_clave_api, name='cliente_recuperar_clave_api'),
+    path('api/cliente/restablecer-clave/', views.cliente_restablecer_clave_api, name='cliente_restablecer_clave_api'),
 
     path('api/huesped/solicitar-servicio/', views.huesped_solicitar_servicio, name='huesped_solicitar_servicio'),
     path('api/huesped/abono-online/', views.huesped_abono_online, name='huesped_abono_online'),
+    path('api/huesped/mis-reservas/', views.huesped_mis_reservas_api, name='huesped_mis_reservas_api'),
+    path('api/huesped/perfil/', views.huesped_perfil_api, name='huesped_perfil_api'),
+    path('api/huesped/reserva/<str:codigo_reserva>/cancelar/', views.huesped_cancelar_reserva_api, name='huesped_cancelar_reserva_api'),
+    path('api/huesped/reserva/<str:codigo_reserva>/modificar/', views.huesped_modificar_reserva_api, name='huesped_modificar_reserva_api'),
+    path('comprobante/pdf/<str:codigo_reserva>/', views.descargar_comprobante_pdf, name='descargar_comprobante_pdf'),
     path('webpay/retorno/', views.webpay_retorno_view, name='webpay_retorno'),
 
     path('login-admin/', views.login_admin_view, name='login_admin'),

@@ -8,6 +8,8 @@ class Cliente(models.Model):
     email = models.EmailField(unique=True)
     telefono = models.CharField(max_length=20, blank=True, null=True)
     rut = models.CharField(max_length=12, blank=True, null=True)
+    acepto_terminos = models.BooleanField(default=False)
+    fecha_aceptacion_terminos = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.nombre_completo} ({self.email})"
@@ -33,6 +35,7 @@ class Reserva(models.Model):
     fecha_checkout = models.DateField()
     num_huespedes = models.PositiveIntegerField(default=1)
     estado = models.CharField(max_length=20, choices=ESTADOS, default='Confirmada')
+    acepto_terminos = models.BooleanField(default=True)
     fecha_creacion = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

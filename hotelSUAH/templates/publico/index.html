@@ -13,9 +13,15 @@
     </div>
     <div class="d-flex align-items-center gap-3">
       {% if cliente_nombre %}
-      <span class="text-warning fw-bold"><i class="bi bi-person-circle me-1"></i>Hola, {{ cliente_nombre }}</span>
-      <button onclick="clientLogout()" class="btn btn-outline-light btn-sm py-1 px-3 fw-bold" style="font-size: 0.8rem;">
-        <i class="bi bi-box-arrow-right me-1"></i>Cerrar Sesión
+      <span class="text-warning fw-bold d-none d-sm-inline"><i class="bi bi-person-circle me-1"></i>Hola, {{ cliente_nombre }}</span>
+      <button onclick="abrirModalMisReservas()" class="btn btn-warning btn-sm py-1 px-2 fw-bold text-dark" style="font-size: 0.78rem;">
+        <i class="bi bi-calendar2-check me-1"></i>Mis Reservas
+      </button>
+      <button onclick="abrirModalPerfilCliente()" class="btn btn-outline-warning btn-sm py-1 px-2 fw-bold" style="font-size: 0.78rem;">
+        <i class="bi bi-person-gear me-1"></i>Mi Perfil
+      </button>
+      <button onclick="clientLogout()" class="btn btn-outline-light btn-sm py-1 px-2 fw-bold" style="font-size: 0.78rem;">
+        <i class="bi bi-box-arrow-right me-1"></i>Salir
       </button>
       {% else %}
       <button onclick="abrirModalAuthCliente('login')" class="btn btn-warning btn-sm py-1 px-3 fw-bold text-dark shadow-sm">
@@ -61,6 +67,9 @@
       <button onclick="abrirModalPedirServicio('consumo')" class="btn btn-primary btn-sm fw-bold shadow-sm px-3 py-2">
         <i class="bi bi-bell-fill me-1"></i> Solicitar Servicios a la Habitación
       </button>
+      <a href="/comprobante/pdf/{{ reserva_activa.codigo_reserva }}/" target="_blank" class="btn btn-outline-warning btn-sm fw-bold px-3 py-2">
+        <i class="bi bi-file-earmark-pdf-fill me-1"></i> Comprobante PDF
+      </a>
       {% if folio_huesped.saldo_pendiente > 0 %}
       <button onclick="abrirModalAbonoOnline({{ folio_huesped.saldo_pendiente }})" class="btn btn-success btn-sm fw-bold">
         <i class="bi bi-credit-card-fill me-1"></i> Pagar con WebPay
@@ -130,7 +139,13 @@
       </div>
 
       <div id="booking-step-2" class="d-none mt-4 border-top pt-4">
-        <h6 class="fw-bold text-suah-gold mb-3">Habitaciones Disponibles para tus Fechas:</h6>
+        <h6 class="fw-bold text-suah-gold mb-2">Habitaciones Disponibles para tus Fechas:</h6>
+        <div class="form-check bg-light border rounded-3 px-4 py-2 mb-3 small">
+          <input class="form-check-input" type="checkbox" id="chk-reserva-terminos">
+          <label class="form-check-label text-dark" for="chk-reserva-terminos">
+            Acepto los <a href="#" onclick="abrirModalTerminos('terminos'); return false;" class="fw-bold text-primary">Términos y Condiciones de Reserva</a> y la <a href="#" onclick="abrirModalTerminos('privacidad'); return false;" class="fw-bold text-primary">Política de Privacidad (Ley N° 19.628)</a>.
+          </label>
+        </div>
         <div class="row g-3" id="web-rooms-results"></div>
       </div>
     </div>
@@ -364,6 +379,11 @@
           <li class="mb-1">✔️ Ciberseguridad (Ley N° 21.459)</li>
           <li class="mb-1">✔️ Estándar ISO/IEC 27001</li>
           <li class="mb-1">✔️ Protocolo Seguro SSL / TLS 256 bits</li>
+          <li class="mt-2">
+            <a href="#" onclick="abrirModalTerminos('terminos'); return false;" class="text-warning text-decoration-underline fw-semibold">
+              <i class="bi bi-file-text me-1"></i>Ver Términos, Condiciones y Privacidad
+            </a>
+          </li>
         </ul>
       </div>
 
@@ -421,6 +441,48 @@
           </div>
           <button id="btn-cli-login" onclick="clientLoginSubmit()" class="btn btn-warning w-100 fw-bold shadow-sm text-dark py-2">
             Continuar a Validación MFA <i class="bi bi-shield-lock-fill ms-1"></i>
+          </button>
+          <div class="text-center mt-2">
+            <button type="button" onclick="mostrarRecuperarClave()" class="btn btn-link btn-sm text-secondary text-decoration-none">
+              <i class="bi bi-key me-1"></i>¿Olvidaste tu contraseña?
+            </button>
+          </div>
+        </div>
+
+        <div id="form-recuperar-cliente" class="d-none">
+          <div class="text-center mb-3">
+            <span class="badge bg-secondary text-uppercase mb-1">Recuperación Segura SMTP</span>
+            <h5 class="fw-bold text-dark mb-1">Restablecer Contraseña</h5>
+            <small class="text-muted">Te enviaremos un código temporal de 6 dígitos a tu correo</small>
+          </div>
+          <div id="rec-paso-1">
+            <div class="mb-3">
+              <label class="form-label small fw-bold">Correo Electrónico Registrado</label>
+              <input type="email" id="cli-rec-email" placeholder="nombre@correo.cl" class="form-control">
+            </div>
+            <button id="btn-rec-enviar" onclick="solicitarCodigoRecuperacion()" class="btn btn-primary w-100 fw-bold py-2 mb-2">
+              <i class="bi bi-envelope-check me-1"></i>Enviar Código de Recuperación
+            </button>
+          </div>
+          <div id="rec-paso-2" class="d-none">
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Código de 6 dígitos recibido</label>
+              <input type="text" id="cli-rec-codigo" maxlength="6" placeholder="000000" class="form-control text-center fw-bold font-monospace">
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Nueva Contraseña Robusta</label>
+              <input type="password" id="cli-rec-pass" placeholder="Mín. 8 caract., Mayús., Núm. y Símbolo" class="form-control form-control-sm">
+            </div>
+            <div class="mb-3">
+              <label class="form-label small fw-bold">Confirmar Nueva Contraseña</label>
+              <input type="password" id="cli-rec-pass2" placeholder="Repite la nueva contraseña" class="form-control form-control-sm">
+            </div>
+            <button onclick="confirmarRestablecerClave()" class="btn btn-success w-100 fw-bold py-2 mb-2">
+              <i class="bi bi-check-circle me-1"></i>Guardar Nueva Contraseña
+            </button>
+          </div>
+          <button type="button" onclick="volverLoginDesdeRecuperar()" class="btn btn-link btn-sm text-secondary w-100 text-decoration-none">
+            <i class="bi bi-arrow-left me-1"></i>Volver a Iniciar Sesión
           </button>
         </div>
 
@@ -521,6 +583,13 @@
 
           <div class="card bg-light border-0 p-2 rounded-3 mb-3" style="font-size: 0.75rem;">
             🔒 <strong>Política de Seguridad:</strong> Mín. 8 caracteres, al menos una mayúscula, un número y un símbolo especial (@, $, !, %, *, #, etc.).
+          </div>
+
+          <div class="form-check mb-3 small">
+            <input class="form-check-input" type="checkbox" id="cli-reg-terminos">
+            <label class="form-check-label text-dark" for="cli-reg-terminos" style="font-size: 0.78rem;">
+              Declaro haber leído y acepto los <a href="#" onclick="abrirModalTerminos('terminos'); return false;" class="fw-bold text-primary">Términos y Condiciones</a> y la <a href="#" onclick="abrirModalTerminos('privacidad'); return false;" class="fw-bold text-primary">Política de Privacidad (Ley N° 19.628)</a>. *
+            </label>
           </div>
 
           <button onclick="clientRegisterSubmit()" class="btn btn-dark w-100 fw-bold shadow-sm py-2">
@@ -661,6 +730,112 @@
     </div>
   </div>
 </div>
+
+<!-- Modal Legal: Términos y Condiciones + Política de Privacidad (Ley 19.628) -->
+<div class="modal fade" id="modalTerminosLegales" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content rounded-4 border-0 shadow-lg">
+      <div class="modal-header bg-suah-dark text-white border-0 py-3">
+        <div>
+          <h5 class="modal-title fw-bold text-suah-gold mb-0"><i class="bi bi-file-earmark-check-fill me-2"></i>Marco Legal y Privacidad · Hotel SUAH</h5>
+          <small class="text-white-50">Condiciones de Reserva y Cumplimiento Normativo Chile (Ley N° 19.628 / Ley N° 21.719)</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-4">
+        <ul class="nav nav-pills nav-fill mb-3 bg-light p-1 rounded-3 small fw-bold">
+          <li class="nav-item">
+            <button class="nav-link active" id="tab-legal-terminos" onclick="cambiarTabLegal('terminos')">Términos y Condiciones</button>
+          </li>
+          <li class="nav-item">
+            <button class="nav-link" id="tab-legal-privacidad" onclick="cambiarTabLegal('privacidad')">Política de Privacidad (Ley 19.628)</button>
+          </li>
+        </ul>
+        <div id="sec-legal-terminos" class="small text-secondary" style="line-height: 1.6;">
+          <h6 class="fw-bold text-dark">1. Condiciones de Reserva y Horarios</h6>
+          <p>Las reservas confirmadas a través del portal SUAH garantizan la asignación de la categoría contratada. El horario oficial de <strong>Check-In es a partir de las 15:00 hrs</strong> y el <strong>Check-Out hasta las 12:00 hrs</strong>.</p>
+          <h6 class="fw-bold text-dark">2. Política de Modificación y Cancelación</h6>
+          <ul>
+            <li><strong>Cancelación Anticipada Gratuita:</strong> Toda reserva puede cancelarse o reprogramarse sin costo desde la sección <em>Mis Reservas</em> hasta el día previo a la fecha de Check-In (sujeto a disponibilidad en reprogramaciones).</li>
+            <li><strong>Cancelación Fuera de Plazo (Mismo Día):</strong> Las solicitudes el mismo día de ingreso no admiten cancelación gratuita web y deben coordinarse con Recepción.</li>
+          </ul>
+          <h6 class="fw-bold text-dark">3. Pagos y Seguridad Financiera</h6>
+          <p>Los pagos en línea se procesan a través de <strong>Transbank Webpay Plus</strong> bajo cifrado SSL/TLS. Hotel SUAH no almacena números ni claves de tarjetas bancarias. Al finalizar la estadía, el huésped puede descargar su comprobante consolidado en formato PDF.</p>
+        </div>
+        <div id="sec-legal-privacidad" class="d-none small text-secondary" style="line-height: 1.6;">
+          <h6 class="fw-bold text-dark">1. Tratamiento de Datos Personales (Ley N° 19.628 y Ley N° 21.719)</h6>
+          <p>Los datos recopilados (nombre completo, RUT o pasaporte, correo electrónico y teléfono móvil) se utilizan exclusivamente para gestionar reservas, facturación interna, seguridad de acceso (autenticación MFA) y comunicaciones operativas del hotel.</p>
+          <h6 class="fw-bold text-dark">2. Medidas de Seguridad y Confidencialidad</h6>
+          <p>SUAH implementa cifrado de contraseñas robusto, comunicación HTTPS/TLS, control de acceso basado en roles (RBAC) y respaldo automatizado en infraestructura AWS para resguardar la integridad de la información.</p>
+          <h6 class="fw-bold text-dark">3. Derechos del Titular (ARCO)</h6>
+          <p>El huésped puede consultar y actualizar sus datos directamente desde <em>Mi Perfil</em>, o solicitar la rectificación/eliminación escribiendo a <strong>contacto@suah.cl</strong>.</p>
+        </div>
+      </div>
+      <div class="modal-footer border-0 bg-light">
+        <button type="button" class="btn btn-dark fw-bold px-4" data-bs-dismiss="modal">Entendido</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Mis Reservas (Historial, PDF, Modificar y Cancelar) -->
+<div class="modal fade" id="modalMisReservas" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+    <div class="modal-content rounded-4 border-0 shadow-lg">
+      <div class="modal-header bg-suah-dark text-white border-0 py-3">
+        <div>
+          <h5 class="modal-title fw-bold text-suah-gold mb-0"><i class="bi bi-calendar2-check-fill me-2"></i>Mis Reservas y Comprobantes</h5>
+          <small class="text-white-50">Historial completo, reprogramación, cancelación y descarga de PDF</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-4" id="mis-reservas-body">
+        <div class="text-center py-4 text-muted">
+          <div class="spinner-border spinner-border-sm text-warning me-2"></div>Cargando tus reservas...
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Perfil de Huésped -->
+<div class="modal fade" id="modalPerfilCliente" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow-lg">
+      <div class="modal-header bg-light border-0 py-3">
+        <div>
+          <h5 class="modal-title fw-bold text-dark mb-0"><i class="bi bi-person-badge-fill text-suah-gold me-2"></i>Mi Perfil de Huésped</h5>
+          <small class="text-muted">Actualiza tus datos de contacto</small>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3">
+          <label class="form-label small fw-bold">Correo Electrónico (no modificable)</label>
+          <input type="email" value="{{ request.user.email }}" readonly class="form-control bg-light text-muted">
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-bold">RUT / Documento</label>
+          <input type="text" value="{{ cliente_obj.rut|default:'No informado' }}" readonly class="form-control bg-light text-muted">
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-bold">Nombre Completo *</label>
+          <input type="text" id="perf-nombre" value="{{ cliente_obj.nombre_completo|default:cliente_nombre }}" class="form-control">
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-bold">Teléfono Móvil *</label>
+          <input type="text" id="perf-telefono" value="{{ cliente_obj.telefono|default:'' }}" placeholder="+56 9 1234 5678" class="form-control">
+        </div>
+      </div>
+      <div class="modal-footer border-0 bg-light">
+        <button type="button" class="btn btn-light fw-bold" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" onclick="guardarPerfilCliente()" class="btn btn-warning fw-bold text-dark shadow-sm">
+          <i class="bi bi-check2-circle me-1"></i>Guardar Cambios
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
@@ -764,8 +939,10 @@
     const pass = document.getElementById('cli-reg-pass').value;
     const pass2 = document.getElementById('cli-reg-pass2').value;
 
+    const aceptoTerminos = document.getElementById('cli-reg-terminos') ? document.getElementById('cli-reg-terminos').checked : false;
     if(!name || !email || !pass || !pass2) return showToast('Completa todos los campos obligatorios', 'warning');
     if(pass !== pass2) return showToast('Las contraseñas no coinciden. Verifícalas.', 'error');
+    if(!aceptoTerminos) return showToast('Debes aceptar los Términos y Condiciones y la Política de Privacidad (Ley 19.628).', 'warning');
 
     fetch('/api/cliente/registro/', {
       method: 'POST',
@@ -777,7 +954,8 @@
         telefono: tel, 
         email: email, 
         password: pass, 
-        password_confirm: pass2 
+        password_confirm: pass2,
+        acepto_terminos: aceptoTerminos
       })
     })
     .then(async res => {
@@ -953,6 +1131,13 @@
       return;
     }
 
+    const chkTerm = document.getElementById('chk-reserva-terminos');
+    if (chkTerm && !chkTerm.checked) {
+      showToast('Debes aceptar los Términos y Condiciones y la Política de Privacidad antes de reservar.', 'warning');
+      chkTerm.focus();
+      return;
+    }
+
     const inDate = document.getElementById('web-checkin').value;
     const outDate = document.getElementById('web-checkout').value;
 
@@ -964,7 +1149,8 @@
         nombre: currentClient.name,
         email: currentClient.email,
         checkin: inDate,
-        checkout: outDate
+        checkout: outDate,
+        acepto_terminos: true
       })
     })
     .then(async res => {
@@ -1213,6 +1399,244 @@
       feedback.className = 'alert alert-danger py-2 small mb-3';
       feedback.innerText = 'Ocurrió un error al enviar el mensaje. Intenta nuevamente.';
     });
+  }
+
+
+  // --- TÉRMINOS LEGALES (LEY 19.628) ---
+  let bsModalTerminos = null;
+  let bsModalMisReservas = null;
+  let bsModalPerfil = null;
+
+  function abrirModalTerminos(tab = 'terminos') {
+    if (!bsModalTerminos) bsModalTerminos = new bootstrap.Modal(document.getElementById('modalTerminosLegales'));
+    cambiarTabLegal(tab);
+    bsModalTerminos.show();
+  }
+
+  function cambiarTabLegal(tab) {
+    document.getElementById('tab-legal-terminos').classList.toggle('active', tab === 'terminos');
+    document.getElementById('tab-legal-privacidad').classList.toggle('active', tab === 'privacidad');
+    document.getElementById('sec-legal-terminos').classList.toggle('d-none', tab !== 'terminos');
+    document.getElementById('sec-legal-privacidad').classList.toggle('d-none', tab !== 'privacidad');
+  }
+
+  // --- RECUPERACIÓN DE CONTRASEÑA SMTP (PS-10) ---
+  function mostrarRecuperarClave() {
+    document.getElementById('form-login-cliente').classList.add('d-none');
+    document.getElementById('pills-tab').classList.add('d-none');
+    document.getElementById('form-recuperar-cliente').classList.remove('d-none');
+    document.getElementById('rec-paso-1').classList.remove('d-none');
+    document.getElementById('rec-paso-2').classList.add('d-none');
+  }
+
+  function volverLoginDesdeRecuperar() {
+    document.getElementById('form-recuperar-cliente').classList.add('d-none');
+    document.getElementById('pills-tab').classList.remove('d-none');
+    document.getElementById('form-login-cliente').classList.remove('d-none');
+  }
+
+  function solicitarCodigoRecuperacion() {
+    const email = document.getElementById('cli-rec-email').value.trim();
+    if (!email) return showToast('Ingresa tu correo electrónico registrado.', 'warning');
+
+    fetch('/api/cliente/recuperar-clave/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ email: email })
+    })
+    .then(async res => {
+      const data = await res.json();
+      if (res.ok && data.status === 'ok') {
+        showToast(data.message, 'success');
+        document.getElementById('rec-paso-1').classList.add('d-none');
+        document.getElementById('rec-paso-2').classList.remove('d-none');
+      } else {
+        showToast(data.message || 'Error al solicitar código.', 'error');
+      }
+    })
+    .catch(() => showToast('Error de conexión.', 'error'));
+  }
+
+  function confirmarRestablecerClave() {
+    const email = document.getElementById('cli-rec-email').value.trim();
+    const codigo = document.getElementById('cli-rec-codigo').value.trim();
+    const password = document.getElementById('cli-rec-pass').value;
+    const password_confirm = document.getElementById('cli-rec-pass2').value;
+
+    if (!codigo || !password || !password_confirm) return showToast('Completa el código y tu nueva contraseña.', 'warning');
+
+    fetch('/api/cliente/restablecer-clave/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ email, codigo, password, password_confirm })
+    })
+    .then(async res => {
+      const data = await res.json();
+      if (res.ok && data.status === 'ok') {
+        showToast(data.message, 'success');
+        volverLoginDesdeRecuperar();
+        document.getElementById('cli-login-email').value = email;
+      } else {
+        showToast(data.message || 'No se pudo restablecer la contraseña.', 'error');
+      }
+    })
+    .catch(() => showToast('Error de conexión.', 'error'));
+  }
+
+  // --- MIS RESERVAS, PDF, MODIFICAR Y CANCELAR (PS-61 a PS-65) ---
+  function abrirModalMisReservas() {
+    if (!bsModalMisReservas) bsModalMisReservas = new bootstrap.Modal(document.getElementById('modalMisReservas'));
+    bsModalMisReservas.show();
+    cargarMisReservas();
+  }
+
+  function cargarMisReservas() {
+    const cont = document.getElementById('mis-reservas-body');
+    cont.innerHTML = '<div class="text-center py-4 text-muted"><div class="spinner-border spinner-border-sm text-warning me-2"></div>Cargando tus reservas...</div>';
+
+    fetch('/api/huesped/mis-reservas/')
+      .then(res => res.json())
+      .then(data => {
+        if (!data.reservas || data.reservas.length === 0) {
+          cont.innerHTML = '<div class="text-center py-4 text-muted"><i class="bi bi-calendar-x fs-1 d-block mb-2"></i>Aún no tienes reservas registradas en tu cuenta.</div>';
+          return;
+        }
+        const hoyISO = new Date().toISOString().split('T')[0];
+        let html = '<div class="d-flex flex-column gap-3">';
+        data.reservas.forEach(r => {
+          const badgeMap = {
+            'Confirmada': 'bg-primary',
+            'CheckIn': 'bg-success',
+            'CheckOut': 'bg-secondary',
+            'Cancelada': 'bg-danger',
+            'Pendiente': 'bg-warning text-dark'
+          };
+          const badgeCls = badgeMap[r.estado] || 'bg-dark';
+          html += `
+            <div class="card border rounded-3 shadow-sm p-3">
+              <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                <div>
+                  <span class="badge ${badgeCls} mb-1">${r.estado_label}</span>
+                  <h6 class="fw-bold text-dark mb-0">Reserva ${r.codigo} · Habitación #${r.habitacion} (${r.tipo})</h6>
+                  <small class="text-muted"><i class="bi bi-calendar-range me-1"></i>${r.checkin} al ${r.checkout}</small>
+                </div>
+                <div class="text-end">
+                  <div class="small text-muted">Total: <strong>$${Number(r.total).toLocaleString()} CLP</strong></div>
+                  <div class="small ${r.saldo > 0 ? 'text-danger' : 'text-success'} fw-bold">Saldo: $${Number(r.saldo).toLocaleString()} CLP</div>
+                </div>
+              </div>
+              <div class="d-flex flex-wrap gap-2 pt-2 border-top">
+                <a href="${r.pdf_url}" target="_blank" class="btn btn-outline-dark btn-sm fw-bold">
+                  <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i>Descargar PDF
+                </a>
+                ${r.puede_modificar ? `
+                  <button onclick="toggleFormModificar('${r.codigo}')" class="btn btn-outline-primary btn-sm fw-bold">
+                    <i class="bi bi-pencil-square me-1"></i>Modificar Fechas
+                  </button>
+                ` : ''}
+                ${r.puede_cancelar_gratis ? `
+                  <button onclick="cancelarReservaWeb('${r.codigo}')" class="btn btn-outline-danger btn-sm fw-bold">
+                    <i class="bi bi-x-circle me-1"></i>Cancelar Reserva
+                  </button>
+                ` : (r.es_mismo_dia ? `<span class="badge bg-warning-subtle text-dark border align-self-center">Cancelación mismo día solo en Recepción</span>` : '')}
+              </div>
+              ${r.puede_modificar ? `
+                <div id="mod-box-${r.codigo}" class="d-none mt-3 p-3 bg-light rounded-3 border">
+                  <div class="row g-2 align-items-end">
+                    <div class="col-5">
+                      <label class="form-label small fw-bold mb-1">Nueva Llegada</label>
+                      <input type="date" id="mod-in-${r.codigo}" min="${hoyISO}" value="${r.checkin_iso}" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-5">
+                      <label class="form-label small fw-bold mb-1">Nueva Salida</label>
+                      <input type="date" id="mod-out-${r.codigo}" min="${hoyISO}" value="${r.checkout_iso}" class="form-control form-control-sm">
+                    </div>
+                    <div class="col-2">
+                      <button onclick="guardarModificacionReserva('${r.codigo}')" class="btn btn-primary btn-sm w-100 fw-bold">OK</button>
+                    </div>
+                  </div>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        });
+        html += '</div>';
+        cont.innerHTML = html;
+      })
+      .catch(() => {
+        cont.innerHTML = '<div class="alert alert-danger">Error al cargar tus reservas.</div>';
+      });
+  }
+
+  function toggleFormModificar(codigo) {
+    const box = document.getElementById(`mod-box-${codigo}`);
+    if (box) box.classList.toggle('d-none');
+  }
+
+  function guardarModificacionReserva(codigo) {
+    const checkin = document.getElementById(`mod-in-${codigo}`).value;
+    const checkout = document.getElementById(`mod-out-${codigo}`).value;
+    fetch(`/api/huesped/reserva/${codigo}/modificar/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ checkin, checkout })
+    })
+    .then(async res => {
+      const data = await res.json();
+      if (res.ok && data.status === 'ok') {
+        showToast(data.message, 'success');
+        cargarMisReservas();
+      } else {
+        showToast(data.message || 'No se pudo modificar la reserva.', 'error');
+      }
+    })
+    .catch(() => showToast('Error de conexión.', 'error'));
+  }
+
+  function cancelarReservaWeb(codigo) {
+    if (!confirm(`¿Confirmas la cancelación gratuita de la reserva ${codigo}?`)) return;
+    fetch(`/api/huesped/reserva/${codigo}/cancelar/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() }
+    })
+    .then(async res => {
+      const data = await res.json();
+      if (res.ok && data.status === 'ok') {
+        showToast(data.message, 'success');
+        cargarMisReservas();
+        setTimeout(() => window.location.reload(), 1500);
+      } else {
+        showToast(data.message || 'No se pudo cancelar la reserva.', 'error');
+      }
+    })
+    .catch(() => showToast('Error de conexión.', 'error'));
+  }
+
+  // --- ACTUALIZAR PERFIL HUÉSPED (PS-64) ---
+  function abrirModalPerfilCliente() {
+    if (!bsModalPerfil) bsModalPerfil = new bootstrap.Modal(document.getElementById('modalPerfilCliente'));
+    bsModalPerfil.show();
+  }
+
+  function guardarPerfilCliente() {
+    const nombre = document.getElementById('perf-nombre').value.trim();
+    const telefono = document.getElementById('perf-telefono').value.trim();
+    fetch('/api/huesped/perfil/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ nombre, telefono })
+    })
+    .then(async res => {
+      const data = await res.json();
+      if (res.ok && data.status === 'ok') {
+        showToast(data.message, 'success');
+        bsModalPerfil.hide();
+        setTimeout(() => window.location.reload(), 1000);
+      } else {
+        showToast(data.message || 'Error al actualizar perfil.', 'error');
+      }
+    })
+    .catch(() => showToast('Error de conexión.', 'error'));
   }
 
 </script>
