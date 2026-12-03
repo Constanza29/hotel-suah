@@ -39,6 +39,10 @@ urlpatterns = [
     path('api/contacto/responder/<int:mensaje_id>/', views.responder_mensaje_contacto_api, name='responder_mensaje_contacto'),
     path('api/housekeeping/asignar-tarea/<int:tarea_id>/', views.asignar_tarea_aseo, name='asignar_tarea_aseo'),
     path('api/mantenimiento/asignar-orden/<int:orden_id>/', views.asignar_orden_mantenimiento, name='asignar_orden_mantenimiento'),
+    path('api/mantenimiento/escalar/<int:orden_id>/', views.escalar_orden_mantenimiento_api, name='escalar_orden_mantenimiento'),
+    path('api/checkout-anticipado/<str:numero>/', views.aplicar_penalidad_checkout_anticipado_api, name='aplicar_penalidad_checkout_anticipado'),
+    path('api/folio-grupal/<str:rut>/', views.consultar_folio_grupal_api, name='consultar_folio_grupal'),
+    path('api/folio-grupal-liquidar/', views.liquidar_folio_grupal_api, name='liquidar_folio_grupal'),
     path('api/personal/crear/', views.crear_personal_api, name='crear_personal_api'),
     path('api/recepcion/consultar-disponibilidad/', views.consultar_disponibilidad_recepcion_api, name='consultar_disponibilidad_recepcion'),
 ]

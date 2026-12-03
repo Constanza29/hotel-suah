@@ -37,17 +37,22 @@ class OrdenMantenimiento(models.Model):
         ('EnReparacion', 'En Reparación'),
         ('Resuelta', 'Resuelta (Desbloquear)'),
     ]
+    SEVERIDADES = [
+        ('Leve', 'Leve (Sin Bloqueo)'),
+        ('Grave', 'Grave (Bloquea Habitación)'),
+    ]
 
     habitacion = models.ForeignKey(Habitación, on_delete=models.CASCADE, related_name='ordenes_mantenimiento')
     reportado_por = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='fallas_reportadas')
     asignado_a = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='mantenciones_asignadas')
     descripcion_falla = models.TextField()
+    severidad = models.CharField(max_length=10, choices=SEVERIDADES, default='Grave')
     estado = models.CharField(max_length=20, choices=ESTADOS, default='Abierta')
     fecha_reporte = models.DateTimeField(auto_now_add=True)
     fecha_resolucion = models.DateTimeField(null=True, blank=True)
 
     def __str__(self):
-        return f"Orden #{self.id} Hab {self.habitacion.numero}: {self.descripcion_falla[:30]} ({self.estado})"
+        return f"Orden #{self.id} Hab {self.habitacion.numero} [{self.severidad}]: {self.descripcion_falla[:30]} ({self.estado})"
 
     class Meta:
         verbose_name = "Orden de Mantenimiento"

@@ -730,7 +730,10 @@ def get_room_folio(request, numero):
             } for a in f.abonos.select_related('registrado_por').order_by('-fecha')],
             'total_charges': int(f.total_cargos),
             'total_payments': int(f.total_abonos),
-            'balance': int(f.saldo_pendiente)
+            'balance': int(f.saldo_pendiente),
+            'es_anticipado': (datetime.date.today() < reserva_activa.fecha_checkout),
+            'penalidad_anticipada': int(round(float(hab.tipo.precio_base) * 0.30)),
+            'penalidad_ya_aplicada': f.cargos.filter(descripcion__icontains='Penalidad').exists(),
         }
 
     return JsonResponse({
@@ -918,27 +921,40 @@ def reportar_falla(request, numero):
         data = json.loads(request.body)
     except json.JSONDecodeError:
         data = {}
-    desc = data.get('descripcion', 'Falla técnica no especificada')
+    desc = data.get('descripcion', 'Falla técnica no especificada').strip() or 'Falla técnica no especificada'
+    severidad = data.get('severidad', 'Grave')
+    if severidad not in ['Leve', 'Grave']:
+        severidad = 'Grave'
+
     mantener_ocupada = (hab.estado == 'Ocupada')
+    bloquear = (severidad == 'Grave' and not mantener_ocupada)
 
     with transaction.atomic():
-        if not mantener_ocupada:
+        if bloquear:
             hab.estado = 'Mantenimiento'
             hab.ticket_falla = desc
             hab.save()
 
         prefijo = "[Habitación Ocupada] " if mantener_ocupada else ""
         tecnico_auto = obtener_tecnico_disponible()
-        OrdenMantenimiento.objects.create(
+        orden = OrdenMantenimiento.objects.create(
             habitacion=hab,
             descripcion_falla=f"{prefijo}{desc}",
+            severidad=severidad,
             reportado_por=request.user,
             asignado_a=tecnico_auto
         )
 
+    if severidad == 'Leve':
+        return JsonResponse({
+            'status': 'ok',
+            'orden_id': orden.id,
+            'severidad': 'Leve',
+            'message': f'Falla LEVE registrada en Habitación {numero} (ticket #{orden.id}). La habitación permanece operativa sin bloqueo.'
+        })
     if mantener_ocupada:
-        return JsonResponse({'status': 'ok', 'message': f'Ticket de falla reportado a Mantenimiento para la Habitación {numero} (manteniendo huésped alojado).'})
-    return JsonResponse({'status': 'ok', 'message': f'Falla registrada y habitación {numero} bloqueada preventivamente.'})
+        return JsonResponse({'status': 'ok', 'orden_id': orden.id, 'severidad': 'Grave', 'message': f'Ticket de falla reportado a Mantenimiento para la Habitación {numero} (manteniendo huésped alojado).'})
+    return JsonResponse({'status': 'ok', 'orden_id': orden.id, 'severidad': 'Grave', 'message': f'Falla GRAVE registrada y habitación {numero} bloqueada preventivamente.'})
 
 
 @login_required
@@ -1564,4 +1580,201 @@ def huesped_modificar_reserva_api(request, codigo_reserva):
     return JsonResponse({
         'status': 'ok',
         'message': f'¡Reserva {reserva.codigo_reserva} reprogramada al {f_in.strftime("%d/%m/%Y")} - {f_out.strftime("%d/%m/%Y")} (${int(nuevo_monto):,} CLP)!'
+    })
+
+
+# ========================================================
+# COBERTURA 100%: ESCALAR FALLA (PS-40), PENALIDAD (PS-46), FOLIO GRUPAL (PS-50)
+# ========================================================
+
+@login_required
+@require_POST
+def escalar_orden_mantenimiento_api(request, orden_id):
+    if not (es_mantenimiento(request.user) or es_recepcionista(request.user)):
+        return HttpResponseForbidden("Acceso denegado.")
+
+    orden = get_object_or_404(OrdenMantenimiento.objects.select_related('habitacion'), id=orden_id)
+    if orden.estado == 'Resuelta':
+        return JsonResponse({'status': 'error', 'message': 'No se puede escalar una orden ya resuelta.'}, status=400)
+
+    with transaction.atomic():
+        orden.severidad = 'Grave'
+        orden.save()
+        hab = orden.habitacion
+        if hab.estado != 'Ocupada':
+            hab.estado = 'Mantenimiento'
+            hab.ticket_falla = orden.descripcion_falla
+            hab.save()
+
+    return JsonResponse({
+        'status': 'ok',
+        'message': f'Orden #{orden.id} (Habitación #{orden.habitacion.numero}) escalada a GRAVE. Habitación bloqueada para mantenimiento mayor.'
+    })
+
+
+@login_required
+@require_POST
+def aplicar_penalidad_checkout_anticipado_api(request, numero):
+    if not es_recepcionista(request.user):
+        return HttpResponseForbidden("Acceso denegado.")
+
+    hab = get_object_or_404(Habitación.objects.select_related('tipo'), numero=numero)
+    reserva = hab.reservas.filter(estado__in=['Confirmada', 'CheckIn']).last()
+    if not reserva or not hasattr(reserva, 'folio'):
+        return JsonResponse({'status': 'error', 'message': 'No existe un folio activo para aplicar penalidad.'}, status=400)
+
+    hoy = datetime.date.today()
+    if hoy >= reserva.fecha_checkout:
+        return JsonResponse({'status': 'error', 'message': 'La estadía se encuentra en su fecha normal de salida; no aplica penalidad anticipada.'}, status=400)
+
+    folio = reserva.folio
+    if folio.cargos.filter(descripcion__icontains='Penalidad').exists():
+        return JsonResponse({'status': 'error', 'message': 'La penalidad por check-out anticipado ya fue aplicada a este folio.'}, status=400)
+
+    monto_penalidad = int(round(float(hab.tipo.precio_base) * 0.30))
+    Cargo.objects.create(
+        folio=folio,
+        descripcion=f'Penalidad Check-Out Anticipado (30% tarifa {hab.tipo.nombre})',
+        monto=monto_penalidad,
+    )
+
+    return JsonResponse({
+        'status': 'ok',
+        'monto_penalidad': monto_penalidad,
+        'nuevo_saldo': int(folio.saldo_pendiente),
+        'message': f'Penalidad por check-out anticipado (+${monto_penalidad:,} CLP) cargada al folio. Saldo actualizado: ${int(folio.saldo_pendiente):,} CLP.'
+    })
+
+
+def _normalizar_rut_busqueda(texto):
+    return (texto or '').upper().replace('.', '').replace('-', '').replace(' ', '').strip()
+
+
+@login_required
+def consultar_folio_grupal_api(request, rut):
+    if not es_recepcionista(request.user):
+        return HttpResponseForbidden("Acceso denegado.")
+
+    rut_norm = _normalizar_rut_busqueda(rut)
+    if not rut_norm:
+        return JsonResponse({'status': 'error', 'message': 'Ingresa un RUT o correo para consultar el folio grupal.'}, status=400)
+
+    reservas_activas = Reserva.objects.filter(
+        estado__in=['Confirmada', 'CheckIn']
+    ).select_related('cliente', 'habitacion__tipo', 'folio')
+
+    grupo = []
+    titular = None
+    total_cargos_grp = 0
+    total_abonos_grp = 0
+    saldo_grp = 0
+
+    for r in reservas_activas:
+        cli_rut_norm = _normalizar_rut_busqueda(r.cliente.rut)
+        cli_email_norm = (r.cliente.email or '').lower().strip()
+        if (cli_rut_norm and cli_rut_norm == rut_norm) or (cli_email_norm == rut.lower().strip()):
+            if not hasattr(r, 'folio'):
+                continue
+            f = r.folio
+            titular = r.cliente
+            tc = int(f.total_cargos)
+            ta = int(f.total_abonos)
+            sal = int(f.saldo_pendiente)
+            total_cargos_grp += tc
+            total_abonos_grp += ta
+            saldo_grp += sal
+            grupo.append({
+                'codigo_reserva': r.codigo_reserva,
+                'habitacion': r.habitacion.numero,
+                'tipo': r.habitacion.tipo.nombre,
+                'checkin': r.fecha_checkin.strftime('%d/%m/%Y'),
+                'checkout': r.fecha_checkout.strftime('%d/%m/%Y'),
+                'total_cargos': tc,
+                'total_abonos': ta,
+                'saldo': sal,
+            })
+
+    if not grupo:
+        return JsonResponse({'status': 'error', 'message': f'No se encontraron reservas activas asociadas a "{rut}".'}, status=404)
+
+    return JsonResponse({
+        'status': 'ok',
+        'titular': {
+            'nombre': titular.nombre_completo,
+            'rut': titular.rut or 'No informado',
+            'email': titular.email,
+        },
+        'habitaciones': grupo,
+        'cantidad_habitaciones': len(grupo),
+        'total_cargos': total_cargos_grp,
+        'total_abonos': total_abonos_grp,
+        'saldo_total': saldo_grp,
+    })
+
+
+@login_required
+@require_POST
+def liquidar_folio_grupal_api(request):
+    if not es_recepcionista(request.user):
+        return HttpResponseForbidden("Acceso denegado.")
+
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'status': 'error', 'message': 'Datos inválidos.'}, status=400)
+
+    rut = data.get('rut', '').strip()
+    metodo = data.get('metodo', 'Transferencia Bancaria')
+    rut_norm = _normalizar_rut_busqueda(rut)
+    if not rut_norm:
+        return JsonResponse({'status': 'error', 'message': 'Debe especificar el RUT titular del grupo.'}, status=400)
+
+    reservas_activas = Reserva.objects.filter(
+        estado__in=['Confirmada', 'CheckIn']
+    ).select_related('cliente', 'habitacion', 'folio')
+
+    objetivo = []
+    for r in reservas_activas:
+        cli_rut_norm = _normalizar_rut_busqueda(r.cliente.rut)
+        cli_email_norm = (r.cliente.email or '').lower().strip()
+        if (cli_rut_norm and cli_rut_norm == rut_norm) or (cli_email_norm == rut.lower().strip()):
+            if hasattr(r, 'folio'):
+                objetivo.append(r)
+
+    if not objetivo:
+        return JsonResponse({'status': 'error', 'message': 'No hay habitaciones activas para liquidar bajo ese RUT.'}, status=404)
+
+    monto_cobrado_total = 0
+    habs_liberadas = []
+
+    with transaction.atomic():
+        for r in objetivo:
+            f = r.folio
+            saldo = int(f.saldo_pendiente)
+            if saldo > 0:
+                Abono.objects.create(
+                    folio=f,
+                    descripcion=f'Liquidación Folio Grupal ({metodo})',
+                    monto=saldo,
+                    metodo_pago=metodo,
+                    registrado_por=request.user,
+                )
+                monto_cobrado_total += saldo
+            f.abierto = False
+            f.fecha_cierre = timezone.now()
+            f.save()
+            r.estado = 'CheckOut'
+            r.save()
+
+            hab = r.habitacion
+            hab.estado = 'Sucia'
+            hab.save()
+            TareaLimpieza.objects.create(habitacion=hab, estado='Pendiente', responsable=obtener_camarera_disponible())
+            habs_liberadas.append(hab.numero)
+
+    return JsonResponse({
+        'status': 'ok',
+        'habitaciones_liberadas': habs_liberadas,
+        'monto_cobrado': monto_cobrado_total,
+        'message': f'¡Folio Grupal liquidado! {len(habs_liberadas)} habitación(es) ({", ".join(habs_liberadas)}) cerradas y derivadas a Housekeeping. Total cobrado: ${monto_cobrado_total:,} CLP.'
     })

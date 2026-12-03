@@ -117,6 +117,10 @@
             <div class="progress-bar bg-primary" role="progressbar" style="width: {{ ocupacion_pct }}%"></div>
           </div>
         </div>
+        <hr class="my-3">
+        <button onclick="abrirModalFolioGrupal()" class="btn btn-outline-primary btn-sm w-100 fw-bold shadow-xs">
+          <i class="bi bi-building-check me-1"></i>Liquidar Folio Grupal
+        </button>
       </div>
     </div>
 
@@ -382,7 +386,11 @@
               <div>
                 <div class="d-flex align-items-center gap-2 mb-1">
                   <span class="fw-bold h6 mb-0 text-dark">Habitación {{ t.habitacion.numero }}</span>
-                  <span class="badge bg-danger text-uppercase">Bloqueada</span>
+                  {% if t.severidad == 'Leve' %}
+                  <span class="badge bg-warning text-dark text-uppercase">Falla Leve (Sin Bloqueo)</span>
+                  {% else %}
+                  <span class="badge bg-danger text-uppercase">Grave · Bloqueada</span>
+                  {% endif %}
                   {% if t.asignado_a %}
                   <span class="badge bg-light text-dark border"><i class="bi bi-wrench text-danger me-1"></i>{{ t.asignado_a.get_full_name|default:t.asignado_a.username }}</span>
                   {% else %}
@@ -1080,6 +1088,61 @@
 
 {% endblock %}
 
+<!-- Modal Reportar Falla con Severidad (PS-37 / PS-38) -->
+<div class="modal fade" id="modalReportarFalla" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content rounded-4 border-0 shadow-lg">
+      <div class="modal-header bg-danger-subtle border-0 py-3">
+        <div>
+          <h5 class="modal-title fw-bold text-danger mb-0"><i class="bi bi-tools me-2"></i>Reportar Falla Técnica</h5>
+          <small class="text-muted">Habitación #<span id="rf-hab-lbl" class="fw-bold text-dark"></span></small>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <input type="hidden" id="rf-hab-num">
+        <div class="mb-3">
+          <label class="form-label small fw-bold">Nivel de Severidad *</label>
+          <select id="rf-severidad" class="form-select">
+            <option value="Grave">🔴 Falla GRAVE (Bloquea habitación de inmediato)</option>
+            <option value="Leve">🟡 Falla LEVE (Sin bloqueo · ej: ampolleta, control TV)</option>
+          </select>
+        </div>
+        <div class="mb-2">
+          <label class="form-label small fw-bold">Descripción de la Falla *</label>
+          <textarea id="rf-descripcion" rows="3" class="form-control" placeholder="Ej: Ampolleta quemada en velador / Fuga de agua en baño"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer border-0 bg-light">
+        <button type="button" class="btn btn-light fw-bold" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" onclick="enviarReporteFallaModal()" class="btn btn-danger fw-bold shadow-sm">Registrar Reporte</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Folio Grupal Multi-Habitación (PS-50) -->
+<div class="modal fade" id="modalFolioGrupal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content rounded-4 border-0 shadow-lg">
+      <div class="modal-header bg-suah-dark text-white border-0 py-3">
+        <div>
+          <h5 class="modal-title fw-bold text-suah-gold mb-0"><i class="bi bi-building-check me-2"></i>Liquidación de Folio Grupal (Consolidado)</h5>
+          <small class="text-white-50">Pago y check-out simultáneo de múltiples habitaciones bajo un mismo RUT</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="input-group mb-3">
+          <input type="text" id="fg-rut-input" class="form-control" placeholder="Ej: 12.345.678-5 o correo del titular">
+          <button onclick="buscarFolioGrupal()" class="btn btn-primary fw-bold px-4"><i class="bi bi-search me-1"></i>Buscar Grupo</button>
+        </div>
+        <div id="fg-resultados"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 {% block extra_scripts %}
 <script>
   let currentRoomId = null;
@@ -1378,6 +1441,12 @@
               </div>
             </div>
 
+            ${(f.es_anticipado && !f.penalidad_ya_aplicada) ? `
+              <div class="alert alert-warning py-2 px-3 small d-flex justify-content-between align-items-center mb-1 border-warning">
+                <div><i class="bi bi-exclamation-triangle-fill me-1"></i><strong>Salida Anticipada:</strong> Aplica penalidad 30% ($${Number(f.penalidad_anticipada).toLocaleString()}).</div>
+                <button onclick="aplicarPenalidadAnticipada('${data.numero}')" class="btn btn-warning btn-sm fw-bold text-dark text-nowrap ms-2">Aplicar Penalidad</button>
+              </div>
+            ` : ''}
             ${f.balance > 0 ? `
               <button onclick="abrirModalAbono('${data.numero}', ${f.balance}, 'total')" class="btn btn-success fw-bold py-2 shadow-sm">
                 <i class="bi bi-credit-card-2-front me-1"></i> Pagar Saldo Total ($${f.balance.toLocaleString()} CLP)
@@ -1865,20 +1934,131 @@
     .catch(() => showToast('Error al actualizar solicitud.', 'error'));
   }
 
+  let bsModalReportarFalla = null;
+  let bsModalFolioGrupal = null;
+
   function reportarFalla(num) {
-    const desc = prompt(`Describa la falla técnica de la habitación ${num}:`);
-    if(!desc) return;
+    if (!bsModalReportarFalla) bsModalReportarFalla = new bootstrap.Modal(document.getElementById('modalReportarFalla'));
+    document.getElementById('rf-hab-num').value = num;
+    document.getElementById('rf-hab-lbl').innerText = num;
+    document.getElementById('rf-severidad').value = 'Grave';
+    document.getElementById('rf-descripcion').value = '';
+    if (bsModalRoom) bsModalRoom.hide();
+    bsModalReportarFalla.show();
+  }
+
+  function enviarReporteFallaModal() {
+    const num = document.getElementById('rf-hab-num').value;
+    const severidad = document.getElementById('rf-severidad').value;
+    const desc = document.getElementById('rf-descripcion').value.trim();
+    if (!desc) return showToast('Describe la falla técnica antes de enviar.', 'warning');
 
     fetch(`/api/reportar-falla/${num}/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
-      body: JSON.stringify({ descripcion: desc })
+      body: JSON.stringify({ descripcion: desc, severidad: severidad })
     })
     .then(res => res.json())
     .then(data => {
-      showToast(data.message, 'warning');
-      if (bsModalRoom) bsModalRoom.hide();
-      setTimeout(() => window.location.reload(), 2500);
+      showToast(data.message, severidad === 'Leve' ? 'info' : 'warning');
+      if (bsModalReportarFalla) bsModalReportarFalla.hide();
+      setTimeout(() => window.location.reload(), 1800);
+    });
+  }
+
+  function escalarOrdenMantenimiento(ordenId) {
+    if (!confirm('¿Escalar esta falla leve a GRAVE y bloquear la habitación para mantenimiento mayor?')) return;
+    fetch(`/api/mantenimiento/escalar/${ordenId}/`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': getCsrfToken() }
+    })
+    .then(res => res.json())
+    .then(data => {
+      showToast(data.message, data.status === 'ok' ? 'warning' : 'error');
+      setTimeout(() => window.location.reload(), 1500);
+    });
+  }
+
+  function aplicarPenalidadAnticipada(num) {
+    if (!confirm(`¿Aplicar cargo de Penalidad por Check-Out Anticipado (30%) al folio de la Habitación #${num}?`)) return;
+    fetch(`/api/checkout-anticipado/${num}/`, {
+      method: 'POST',
+      headers: { 'X-CSRFToken': getCsrfToken() }
+    })
+    .then(async res => {
+      const data = await res.json();
+      showToast(data.message, res.ok ? 'warning' : 'error');
+      if (res.ok) openRoomModal(num);
+    });
+  }
+
+  function abrirModalFolioGrupal() {
+    if (!bsModalFolioGrupal) bsModalFolioGrupal = new bootstrap.Modal(document.getElementById('modalFolioGrupal'));
+    document.getElementById('fg-rut-input').value = '';
+    document.getElementById('fg-resultados').innerHTML = '<div class="text-muted small text-center py-3">Ingresa el RUT o correo corporativo del titular para consolidar sus habitaciones activas.</div>';
+    bsModalFolioGrupal.show();
+  }
+
+  function buscarFolioGrupal() {
+    const rut = document.getElementById('fg-rut-input').value.trim();
+    if (!rut) return showToast('Ingresa un RUT o correo.', 'warning');
+    const cont = document.getElementById('fg-resultados');
+    cont.innerHTML = '<div class="text-center py-3 small text-muted">Consultando folios activos...</div>';
+
+    fetch(`/api/folio-grupal/${encodeURIComponent(rut)}/`)
+      .then(async res => {
+        const data = await res.json();
+        if (!res.ok) {
+          cont.innerHTML = `<div class="alert alert-warning small mb-0">${data.message}</div>`;
+          return;
+        }
+        cont.innerHTML = `
+          <div class="card border rounded-3 p-3 bg-light mb-3">
+            <div class="fw-bold text-dark">${data.titular.nombre}</div>
+            <small class="text-muted">RUT: ${data.titular.rut} · ${data.titular.email} · <strong>${data.cantidad_habitaciones} habitación(es)</strong></small>
+          </div>
+          <ul class="list-group list-group-flush small border rounded-3 mb-3">
+            ${data.habitaciones.map(h => `
+              <li class="list-group-item d-flex justify-content-between align-items-center">
+                <div><strong>Hab #${h.habitacion} (${h.tipo})</strong><br><small class="text-muted">${h.codigo_reserva} · ${h.checkin} al ${h.checkout}</small></div>
+                <span class="fw-bold ${h.saldo > 0 ? 'text-danger' : 'text-success'}">$${Number(h.saldo).toLocaleString()} CLP</span>
+              </li>
+            `).join('')}
+          </ul>
+          <div class="d-flex justify-content-between align-items-center p-3 rounded-3 bg-primary-subtle border border-primary mb-3">
+            <span class="fw-bold text-primary">SALDO CONSOLIDADO GRUPAL:</span>
+            <span class="h5 fw-bold text-primary mb-0">$${Number(data.saldo_total).toLocaleString()} CLP</span>
+          </div>
+          <div class="mb-3">
+            <label class="form-label small fw-bold">Método de Pago Consolidado</label>
+            <select id="fg-metodo" class="form-select form-select-sm">
+              <option value="Transferencia Bancaria">Transferencia Bancaria Corporativa</option>
+              <option value="Tarjeta de Débito/Crédito (Transbank)">Tarjeta Débito/Crédito (Terminal POS)</option>
+              <option value="Efectivo en Caja">Efectivo en Caja</option>
+            </select>
+          </div>
+          <button onclick="ejecutarLiquidacionGrupal('${rut.replace(/'/g, '')}')" class="btn btn-success w-100 fw-bold shadow-sm">
+            <i class="bi bi-check2-all me-1"></i>Liquidar y Liberar Grupo Completo
+          </button>
+        `;
+      });
+  }
+
+  function ejecutarLiquidacionGrupal(rut) {
+    const metodo = document.getElementById('fg-metodo').value;
+    if (!confirm('¿Confirmas el cobro consolidado y el check-out simultáneo de todas las habitaciones del grupo?')) return;
+    fetch('/api/folio-grupal-liquidar/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({ rut, metodo })
+    })
+    .then(async res => {
+      const data = await res.json();
+      showToast(data.message, res.ok ? 'success' : 'error');
+      if (res.ok) {
+        bsModalFolioGrupal.hide();
+        setTimeout(() => window.location.reload(), 1800);
+      }
     });
   }
 
