@@ -409,9 +409,16 @@
                   </select>
                 </div>
               </div>
-              <button onclick="cerrarTicket('{{ t.habitacion.numero }}')" class="btn btn-dark btn-sm fw-bold ms-2 text-nowrap">
-                <i class="bi bi-check-circle me-1"></i>Reparada
-              </button>
+              <div class="d-flex flex-column gap-1 ms-2">
+                {% if t.severidad == 'Leve' %}
+                <button onclick="escalarOrdenMantenimiento({{ t.id }})" class="btn btn-outline-danger btn-sm fw-bold text-nowrap">
+                  <i class="bi bi-arrow-up-circle me-1"></i>Escalar a Grave
+                </button>
+                {% endif %}
+                <button onclick="cerrarTicket('{{ t.habitacion.numero }}')" class="btn btn-dark btn-sm fw-bold text-nowrap">
+                  <i class="bi bi-check-circle me-1"></i>Reparada
+                </button>
+              </div>
             </div>
           </div>
           {% endif %}
