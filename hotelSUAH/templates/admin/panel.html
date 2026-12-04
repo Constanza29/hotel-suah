@@ -1163,6 +1163,7 @@
   let bsModalChecklist = null;
 
   document.addEventListener('DOMContentLoaded', () => {
+    inicializarRangoFechasSUAH('filtro-fecha-desde', 'filtro-fecha-hasta');
     // Restringir fechas del filtro de disponibilidad a hoy en adelante
     const hoyPanelISO = new Date().toISOString().split('T')[0];
     const fDesde = document.getElementById('filtro-fecha-desde');

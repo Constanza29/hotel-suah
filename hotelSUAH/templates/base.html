@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="{% static 'css/bootstrap.min.css' %}">
   
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
   
   <style>
     /* Estilos personalizados del Hotel SUAH sobre Bootstrap */
@@ -71,6 +72,23 @@
         transform: translateY(0) scale(1);
       }
     }
+
+    /* Calendario Flatpickr unificado PC + Móvil (bloqueo estricto en iOS/Android) */
+    .flatpickr-day.selected, .flatpickr-day.selected:hover {
+      background: var(--suah-gold) !important;
+      border-color: var(--suah-gold) !important;
+      color: #fff !important;
+      font-weight: 700;
+    }
+    .flatpickr-day.flatpickr-disabled, .flatpickr-day.flatpickr-disabled:hover {
+      color: #cbd5e1 !important;
+      text-decoration: line-through;
+      cursor: not-allowed !important;
+    }
+    input.flatpickr-input[readonly] {
+      background-color: #ffffff !important;
+      cursor: pointer;
+    }
   </style>
   {% block extra_head %}{% endblock %}
 </head>
@@ -83,6 +101,101 @@
   <div id="toast-container"></div>
 
   <script src="{% static 'js/bootstrap.bundle.min.js' %}"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/es.js"></script>
+  <script>
+    function getHoyLocalISO() {
+      const d = new Date();
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function sumarDiasISO(isoStr, dias) {
+      const parts = isoStr.split('-').map(Number);
+      const d = new Date(parts[0], parts[1] - 1, parts[2] + dias);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function inicializarRangoFechasSUAH(idInicio, idFin) {
+      const inpIn = document.getElementById(idInicio);
+      const inpOut = document.getElementById(idFin);
+      if (!inpIn || !inpOut) return;
+
+      const hoy = getHoyLocalISO();
+      const manana = sumarDiasISO(hoy, 1);
+
+      // Respaldo nativo (doble defensa)
+      inpIn.min = hoy;
+      inpOut.min = inpIn.value ? sumarDiasISO(inpIn.value, 1) : manana;
+
+      if (typeof flatpickr !== 'undefined') {
+        if (inpIn._flatpickr) inpIn._flatpickr.destroy();
+        if (inpOut._flatpickr) inpOut._flatpickr.destroy();
+
+        const fpOut = flatpickr(inpOut, {
+          locale: 'es',
+          dateFormat: 'Y-m-d',
+          altInput: true,
+          altFormat: 'd/m/Y',
+          altInputClass: inpOut.className + ' bg-white',
+          minDate: inpIn.value ? sumarDiasISO(inpIn.value, 1) : manana,
+          disableMobile: true,
+          defaultDate: inpOut.value || null,
+          onReady: function(_, __, inst) {
+            if (inst.altInput) inst.altInput.placeholder = 'dd/mm/aaaa';
+          }
+        });
+
+        flatpickr(inpIn, {
+          locale: 'es',
+          dateFormat: 'Y-m-d',
+          altInput: true,
+          altFormat: 'd/m/Y',
+          altInputClass: inpIn.className + ' bg-white',
+          minDate: hoy,
+          disableMobile: true,
+          defaultDate: inpIn.value || null,
+          onReady: function(_, __, inst) {
+            if (inst.altInput) inst.altInput.placeholder = 'dd/mm/aaaa';
+          },
+          onChange: function(selectedDates, dateStr) {
+            if (dateStr) {
+              const minSalida = sumarDiasISO(dateStr, 1);
+              fpOut.set('minDate', minSalida);
+              if (inpOut.value && inpOut.value <= dateStr) {
+                fpOut.clear();
+              }
+            }
+          }
+        });
+      } else {
+        // Fallback estricto si no cargó CDN
+        inpIn.addEventListener('change', () => {
+          if (inpIn.value && inpIn.value < hoy) {
+            inpIn.value = '';
+            showToast('No puedes seleccionar fechas anteriores al día de hoy.', 'warning');
+            return;
+          }
+          if (inpIn.value) {
+            inpOut.min = sumarDiasISO(inpIn.value, 1);
+            if (inpOut.value && inpOut.value <= inpIn.value) inpOut.value = '';
+          }
+        });
+        inpOut.addEventListener('change', () => {
+          const minRef = inpIn.value ? sumarDiasISO(inpIn.value, 1) : manana;
+          if (inpOut.value && inpOut.value < minRef) {
+            inpOut.value = '';
+            showToast('La fecha de salida debe ser posterior a la fecha de llegada.', 'warning');
+          }
+        });
+      }
+    }
+  </script>
 
   <script>
     function getCsrfToken() {

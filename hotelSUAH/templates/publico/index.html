@@ -846,24 +846,8 @@
   let bsModalWebpay = null;
 
   document.addEventListener('DOMContentLoaded', () => {
-    // Configurar fechas mínimas permitidas (hoy en adelante)
-    const hoyISO = new Date().toISOString().split('T')[0];
-    const inpCheckin = document.getElementById('web-checkin');
-    const inpCheckout = document.getElementById('web-checkout');
-    if (inpCheckin) {
-      inpCheckin.min = hoyISO;
-      inpCheckin.addEventListener('change', () => {
-        if (inpCheckout) {
-          inpCheckout.min = inpCheckin.value;
-          if (inpCheckout.value && inpCheckout.value <= inpCheckin.value) {
-            inpCheckout.value = '';
-          }
-        }
-      });
-    }
-    if (inpCheckout) {
-      inpCheckout.min = hoyISO;
-    }
+    // Configurar calendario unificado PC + Móvil (bloqueo estricto en iOS/Android)
+    inicializarRangoFechasSUAH('web-checkin', 'web-checkout');
 
     bsModalAuth = new bootstrap.Modal(document.getElementById('modalAuthCliente'));
     bsModalServicio = new bootstrap.Modal(document.getElementById('modalPedirServicio'));
@@ -1501,7 +1485,7 @@
           cont.innerHTML = '<div class="text-center py-4 text-muted"><i class="bi bi-calendar-x fs-1 d-block mb-2"></i>Aún no tienes reservas registradas en tu cuenta.</div>';
           return;
         }
-        const hoyISO = new Date().toISOString().split('T')[0];
+        const hoyISO = getHoyLocalISO();
         let html = '<div class="d-flex flex-column gap-3">';
         data.reservas.forEach(r => {
           const badgeMap = {
@@ -1576,7 +1560,12 @@
 
   function toggleFormModificar(codigo) {
     const box = document.getElementById(`mod-box-${codigo}`);
-    if (box) box.classList.toggle('d-none');
+    if (box) {
+      box.classList.toggle('d-none');
+      if (!box.classList.contains('d-none')) {
+        inicializarRangoFechasSUAH(`mod-in-${codigo}`, `mod-out-${codigo}`);
+      }
+    }
   }
 
   function guardarModificacionReserva(codigo) {
