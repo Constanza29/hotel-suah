@@ -143,7 +143,7 @@
         <div class="form-check bg-light border rounded-3 px-4 py-2 mb-3 small">
           <input class="form-check-input" type="checkbox" id="chk-reserva-terminos">
           <label class="form-check-label text-dark" for="chk-reserva-terminos">
-            Acepto los <a href="#" onclick="abrirModalTerminos('terminos'); return false;" class="fw-bold text-primary">Términos y Condiciones de Reserva</a> y la <a href="#" onclick="abrirModalTerminos('privacidad'); return false;" class="fw-bold text-primary">Política de Privacidad (Ley N° 19.628)</a>.
+            Acepto los <a href="#" onclick="abrirModalTerminos('terminos'); return false;" class="fw-bold text-primary">Términos y Condiciones de Reserva</a> y la <a href="#" onclick="abrirModalTerminos('privacidad'); return false;" class="fw-bold text-primary">Política de Cancelación y Privacidad</a>.
           </label>
         </div>
         <div class="row g-3" id="web-rooms-results"></div>
@@ -588,7 +588,7 @@
           <div class="form-check mb-3 small">
             <input class="form-check-input" type="checkbox" id="cli-reg-terminos">
             <label class="form-check-label text-dark" for="cli-reg-terminos" style="font-size: 0.78rem;">
-              Declaro haber leído y acepto los <a href="#" onclick="abrirModalTerminos('terminos'); return false;" class="fw-bold text-primary">Términos y Condiciones</a> y la <a href="#" onclick="abrirModalTerminos('privacidad'); return false;" class="fw-bold text-primary">Política de Privacidad (Ley N° 19.628)</a>. *
+              He leído y acepto los <a href="#" onclick="abrirModalTerminos('terminos'); return false;" class="fw-bold text-primary">Términos de Uso</a> y la <a href="#" onclick="abrirModalTerminos('privacidad'); return false;" class="fw-bold text-primary">Política de Privacidad</a>. *
             </label>
           </div>
 
@@ -748,7 +748,7 @@
             <button class="nav-link active" id="tab-legal-terminos" onclick="cambiarTabLegal('terminos')">Términos y Condiciones</button>
           </li>
           <li class="nav-item">
-            <button class="nav-link" id="tab-legal-privacidad" onclick="cambiarTabLegal('privacidad')">Política de Privacidad (Ley 19.628)</button>
+            <button class="nav-link" id="tab-legal-privacidad" onclick="cambiarTabLegal('privacidad')">Política de Privacidad</button>
           </li>
         </ul>
         <div id="sec-legal-terminos" class="small text-secondary" style="line-height: 1.6;">
@@ -926,7 +926,7 @@
     const aceptoTerminos = document.getElementById('cli-reg-terminos') ? document.getElementById('cli-reg-terminos').checked : false;
     if(!name || !email || !pass || !pass2) return showToast('Completa todos los campos obligatorios', 'warning');
     if(pass !== pass2) return showToast('Las contraseñas no coinciden. Verifícalas.', 'error');
-    if(!aceptoTerminos) return showToast('Debes aceptar los Términos y Condiciones y la Política de Privacidad (Ley 19.628).', 'warning');
+    if(!aceptoTerminos) return showToast('Debes aceptar los Términos de Uso y la Política de Privacidad para continuar.', 'warning');
 
     fetch('/api/cliente/registro/', {
       method: 'POST',

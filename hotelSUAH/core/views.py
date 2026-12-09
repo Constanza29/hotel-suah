@@ -201,7 +201,7 @@ def cliente_registro_api(request):
 
     acepto_terminos = data.get('acepto_terminos', False)
     if not acepto_terminos:
-        return JsonResponse({'status': 'error', 'message': 'Debes aceptar los Términos y Condiciones y la Política de Privacidad (Ley N° 19.628) para registrarte.'}, status=400)
+        return JsonResponse({'status': 'error', 'message': 'Debes aceptar los Términos de Uso y la Política de Privacidad para registrarte.'}, status=400)
 
     if not nombre or not email or not password or not password_confirm:
         return JsonResponse({'status': 'error', 'message': 'Todos los campos obligatorios deben ser completados.'}, status=400)
