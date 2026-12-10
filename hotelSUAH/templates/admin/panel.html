@@ -125,6 +125,77 @@
     </div>
 
     <div class="col-12 col-lg-9">
+      {% if reservas_web_pendientes %}
+      <div class="card border-0 shadow-sm rounded-4 p-4 bg-white mb-4 border-start border-4 border-success">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 border-bottom pb-2 mb-3">
+          <div>
+            <h2 class="h6 fw-bold text-dark mb-0">
+              <i class="bi bi-person-check-fill text-success me-2"></i>Llegadas Pendientes (Reservas Web Confirmadas)
+            </h2>
+            <small class="text-muted">Confirma el Check-In presencial cuando el huésped llegue a mostrador para habilitar su habitación.</small>
+          </div>
+          <span class="badge bg-success-subtle text-success border border-success-subtle px-3 py-2 fw-bold">
+            {{ reservas_web_pendientes|length }} pendiente{{ reservas_web_pendientes|length|pluralize:"s" }}
+          </span>
+        </div>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle mb-0 small">
+            <thead class="table-light text-muted">
+              <tr>
+                <th>Reserva</th>
+                <th>Huésped</th>
+                <th>Habitación</th>
+                <th>Estadía</th>
+                <th>Saldo Folio</th>
+                <th class="text-end">Acción Recepción</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in reservas_web_pendientes %}
+              <tr>
+                <td class="fw-bold text-dark">{{ r.codigo_reserva }}</td>
+                <td>
+                  <div class="fw-semibold text-dark">{{ r.cliente.nombre_completo }}</div>
+                  <small class="text-muted">{{ r.cliente.email }}</small>
+                </td>
+                <td>
+                  <span class="fw-bold">#{{ r.habitacion.numero }}</span>
+                  <small class="text-muted d-block">{{ r.habitacion.tipo.nombre }} ·
+                    {% if r.habitacion.estado == 'Disponible' %}
+                    <span class="text-success fw-semibold">Disponible</span>
+                    {% else %}
+                    <span class="text-danger fw-semibold">{{ r.habitacion.estado }}</span>
+                    {% endif %}
+                  </small>
+                </td>
+                <td>
+                  {% if r.fecha_checkin <= hoy_panel %}
+                  <span class="badge bg-warning text-dark me-1">HOY</span>
+                  {% endif %}
+                  {{ r.fecha_checkin|date:"d/m/Y" }} → {{ r.fecha_checkout|date:"d/m/Y" }}
+                </td>
+                <td class="fw-bold {% if r.folio.saldo_pendiente > 0 %}text-danger{% else %}text-success{% endif %}">
+                  ${{ r.folio.saldo_pendiente|default:0 }} CLP
+                </td>
+                <td class="text-end">
+                  {% if r.habitacion.estado == 'Disponible' %}
+                  <button type="button" onclick="confirmarLlegadaWeb('{{ r.codigo_reserva }}', '{{ r.habitacion.numero }}', '{{ r.cliente.nombre_completo|escapejs }}')" class="btn btn-success btn-sm fw-bold shadow-xs">
+                    <i class="bi bi-check2-circle me-1"></i>Confirmar Llegada (Check-In)
+                  </button>
+                  {% else %}
+                  <button type="button" disabled class="btn btn-secondary btn-sm" title="La habitación debe estar Disponible">
+                    Hab. {{ r.habitacion.estado }}
+                  </button>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {% endif %}
+
       <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
         <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 border-bottom pb-3 mb-3">
           <h2 class="h5 fw-bold text-dark mb-0">
@@ -2421,6 +2492,27 @@
       if (btn) btn.disabled = false;
       showToast('Error de conexión con el servidor.', 'error');
     });
+  }
+
+  function confirmarLlegadaWeb(codigo, habNum, nombreHuesped) {
+    if (!confirm('¿Confirmar Check-In presencial de ' + nombreHuesped + ' en la Habitación #' + habNum + ' (' + codigo + ')?')) {
+      return;
+    }
+    fetch('/api/recepcion/confirmar-checkin/' + encodeURIComponent(codigo) + '/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCsrfToken() },
+      body: JSON.stringify({})
+    })
+    .then(res => res.json())
+    .then(data => {
+      if (data.status === 'ok') {
+        showToast(data.message, 'success');
+        setTimeout(() => window.location.reload(), 1200);
+      } else {
+        showToast(data.message || 'No se pudo confirmar la llegada.', 'error');
+      }
+    })
+    .catch(() => showToast('Error de conexión con el servidor.', 'error'));
   }
 
 </script>

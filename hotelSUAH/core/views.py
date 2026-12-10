@@ -106,6 +106,7 @@ def index(request):
     reserva_activa = None
     reserva_futura = None
     folio_huesped = None
+    folio_futura = None
 
     if request.user.is_authenticated:
         c = Cliente.objects.filter(email=request.user.email).first()
@@ -115,9 +116,7 @@ def index(request):
         if c:
             reserva_activa = Reserva.objects.filter(
                 cliente=c,
-                estado__in=['CheckIn', 'Confirmada'],
-                fecha_checkin__lte=hoy,
-                fecha_checkout__gte=hoy
+                estado='CheckIn',
             ).order_by('-id').first()
 
             if reserva_activa and hasattr(reserva_activa, 'folio'):
@@ -127,8 +126,10 @@ def index(request):
                 reserva_futura = Reserva.objects.filter(
                     cliente=c,
                     estado='Confirmada',
-                    fecha_checkin__gt=hoy
-                ).order_by('fecha_checkin').first()
+                    fecha_checkout__gte=hoy
+                ).order_by('fecha_checkin', '-id').first()
+                if reserva_futura and hasattr(reserva_futura, 'folio'):
+                    folio_futura = reserva_futura.folio
 
     return render(request, 'publico/index.html', {
         'tipos': tipos,
@@ -138,6 +139,7 @@ def index(request):
         'reserva_activa': reserva_activa,
         'reserva_futura': reserva_futura,
         'folio_huesped': folio_huesped,
+        'folio_futura': folio_futura,
         'hoy': hoy,
     })
 
@@ -376,9 +378,7 @@ def reservar_publico_api(request):
         )
         codigo = f"RES-{hab.numero}-{int(timezone.now().timestamp()) % 10000}"
 
-        es_hoy = (f_in == hoy)
-        estado_reserva = 'CheckIn' if es_hoy else 'Confirmada'
-
+        # Toda reserva web nace en estado Confirmada; el Check-In físico lo confirma Recepción al llegar el huésped
         reserva = Reserva.objects.create(
             codigo_reserva=codigo,
             cliente=cliente,
@@ -386,7 +386,7 @@ def reservar_publico_api(request):
             fecha_checkin=f_in,
             fecha_checkout=f_out,
             num_huespedes=hab.tipo.capacidad_personas,
-            estado=estado_reserva
+            estado='Confirmada'
         )
         folio = Folio.objects.create(reserva=reserva)
         Cargo.objects.create(
@@ -395,12 +395,8 @@ def reservar_publico_api(request):
             monto=monto_total
         )
 
-        if es_hoy:
-            hab.estado = 'Ocupada'
-            hab.save()
-
     notificar_nueva_reserva(reserva)
-    msg_extra = "¡Tu estadía comienza hoy! Puedes acceder a los servicios de habitación." if es_hoy else f"Tu reserva futura quedó confirmada para el {f_in.strftime('%d/%m/%Y')}."
+    msg_extra = f"Tu reserva quedó confirmada para el {f_in.strftime('%d/%m/%Y')}. Al llegar al hotel, preséntate en Recepción para confirmar tu Check-In y retirar tu llave."
     return JsonResponse({'status': 'ok', 'codigo_reserva': codigo, 'message': f'¡Reserva {codigo} creada con éxito! {msg_extra}'})
 
 
@@ -411,8 +407,10 @@ def huesped_solicitar_servicio(request):
     if not c:
         return JsonResponse({'status': 'error', 'message': 'Perfil de huésped no encontrado.'}, status=400)
 
-    reserva = Reserva.objects.filter(cliente=c).exclude(estado='CheckOut').order_by('-id').first()
+    reserva = Reserva.objects.filter(cliente=c, estado='CheckIn').order_by('-id').first()
     if not reserva or not hasattr(reserva, 'folio'):
+        if Reserva.objects.filter(cliente=c, estado='Confirmada').exists():
+            return JsonResponse({'status': 'error', 'message': 'Tu reserva está confirmada, pero debes realizar el Check-In en Recepción antes de solicitar servicios a la habitación.'}, status=400)
         return JsonResponse({'status': 'error', 'message': 'No tienes una estadía activa para cargar servicios.'}, status=400)
 
     try:
@@ -457,7 +455,7 @@ def huesped_abono_online(request):
     if not c:
         return JsonResponse({'status': 'error', 'message': 'Perfil de huésped no encontrado.'}, status=400)
 
-    reserva = Reserva.objects.filter(cliente=c).exclude(estado='CheckOut').order_by('-id').first()
+    reserva = Reserva.objects.filter(cliente=c, estado__in=['CheckIn', 'Confirmada']).order_by('-id').first()
     if not reserva or not hasattr(reserva, 'folio'):
         return JsonResponse({'status': 'error', 'message': 'No tienes una reserva activa con folio abierto.'}, status=400)
 
@@ -661,6 +659,11 @@ def panel_operativo(request):
         estado='Resuelta'
     ).select_related('habitacion', 'reportado_por', 'asignado_a').order_by('-fecha_resolucion')[:40]
 
+    hoy_panel = datetime.date.today()
+    reservas_web_pendientes = Reserva.objects.filter(
+        estado='Confirmada'
+    ).select_related('cliente', 'habitacion', 'habitacion__tipo', 'folio').order_by('fecha_checkin', 'id')
+
     dict_tareas = {t.habitacion.numero: t for t in TareaLimpieza.objects.filter(estado__in=['Pendiente', 'EnProceso']).select_related('responsable')}
     habitaciones_json_data = []
     for h in habitaciones:
@@ -696,6 +699,8 @@ def panel_operativo(request):
         'nomina_personal': nomina_personal,
         'historial_limpiezas': historial_limpiezas,
         'historial_mantenimientos': historial_mantenimientos,
+        'reservas_web_pendientes': reservas_web_pendientes,
+        'hoy_panel': hoy_panel,
     })
 
 
@@ -1777,4 +1782,37 @@ def liquidar_folio_grupal_api(request):
         'habitaciones_liberadas': habs_liberadas,
         'monto_cobrado': monto_cobrado_total,
         'message': f'¡Folio Grupal liquidado! {len(habs_liberadas)} habitación(es) ({", ".join(habs_liberadas)}) cerradas y derivadas a Housekeeping. Total cobrado: ${monto_cobrado_total:,} CLP.'
+    })
+
+
+@login_required
+@require_POST
+def confirmar_llegada_reserva_api(request, codigo_reserva):
+    """Confirma la llegada física (Check-In) de una reserva web Confirmada desde Recepción."""
+    if not es_recepcionista(request.user):
+        return HttpResponseForbidden('Acceso denegado: solo Recepción o Administración pueden confirmar llegadas.')
+
+    reserva = get_object_or_404(Reserva.objects.select_related('cliente', 'habitacion'), codigo_reserva=codigo_reserva)
+    if reserva.estado != 'Confirmada':
+        return JsonResponse({'status': 'error', 'message': f'La reserva {codigo_reserva} ya se encuentra en estado "{reserva.estado}".'}, status=400)
+
+    with transaction.atomic():
+        hab = Habitación.objects.select_for_update().get(pk=reserva.habitacion_id)
+        if hab.estado != 'Disponible':
+            return JsonResponse({
+                'status': 'error',
+                'message': f'La habitación #{hab.numero} está en estado "{hab.estado}". Debe estar "Disponible" antes de confirmar el Check-In.'
+            }, status=400)
+
+        reserva.estado = 'CheckIn'
+        reserva.save()
+
+        hab.estado = 'Ocupada'
+        hab.save()
+
+    return JsonResponse({
+        'status': 'ok',
+        'codigo_reserva': reserva.codigo_reserva,
+        'habitacion': hab.numero,
+        'message': f'¡Check-In confirmado! {reserva.cliente.nombre_completo} ingresó a la Habitación #{hab.numero} ({reserva.codigo_reserva}).'
     })

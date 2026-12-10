@@ -82,12 +82,33 @@
 <div class="bg-dark text-white border-bottom border-primary py-3">
   <div class="container d-flex flex-column flex-md-row justify-content-between align-items-center gap-3">
     <div>
-      <span class="badge bg-primary text-white text-uppercase fw-bold mb-1"><i class="bi bi-calendar-event me-1"></i>Próxima Reserva Confirmada</span>
+      {% if reserva_futura.fecha_checkin <= hoy %}
+      <span class="badge bg-warning text-dark text-uppercase fw-bold mb-1"><i class="bi bi-clock-history me-1"></i>Llegada Hoy · Pendiente de Check-In en Recepción</span>
+      {% else %}
+      <span class="badge bg-primary text-white text-uppercase fw-bold mb-1"><i class="bi bi-calendar-event me-1"></i>Reserva Confirmada · Pendiente de Check-In</span>
+      {% endif %}
       <h4 class="h5 fw-bold mb-0 text-white">Habitación {{ reserva_futura.habitacion.numero }} ({{ reserva_futura.habitacion.tipo.nombre }})</h4>
-      <small class="text-white-50">Reserva: <strong>{{ reserva_futura.codigo_reserva }}</strong> | Fecha de Llegada: <strong>{{ reserva_futura.fecha_checkin|date:"d/m/Y" }}</strong> | Salida: <strong>{{ reserva_futura.fecha_checkout|date:"d/m/Y" }}</strong></small>
+      <small class="text-white-50">Reserva: <strong>{{ reserva_futura.codigo_reserva }}</strong> | Llegada: <strong>{{ reserva_futura.fecha_checkin|date:"d/m/Y" }}</strong> | Salida: <strong>{{ reserva_futura.fecha_checkout|date:"d/m/Y" }}</strong></small>
+      <div class="small text-info mt-1"><i class="bi bi-info-circle me-1"></i>Al llegar al hotel, preséntate en Recepción para confirmar tu Check-In y habilitar Room Service.</div>
     </div>
-    <div class="d-flex align-items-center gap-2">
-      <span class="badge bg-light text-dark px-3 py-2">Check-in disponible desde las 15:00 hrs del {{ reserva_futura.fecha_checkin|date:"d/m/Y" }}</span>
+    <div class="d-flex align-items-center flex-wrap gap-2">
+      {% if folio_futura %}
+      <div class="bg-secondary bg-opacity-25 px-3 py-2 rounded-3 text-end me-1">
+        <small class="text-white-50 d-block">Saldo en Folio</small>
+        <strong class="text-warning h6 mb-0">${{ folio_futura.saldo_pendiente|default:0 }} CLP</strong>
+      </div>
+      {% endif %}
+      <button onclick="abrirModalMisReservas()" class="btn btn-outline-light btn-sm fw-bold px-3 py-2">
+        <i class="bi bi-calendar2-check me-1"></i> Mis Reservas
+      </button>
+      <a href="/comprobante/pdf/{{ reserva_futura.codigo_reserva }}/" target="_blank" class="btn btn-outline-warning btn-sm fw-bold px-3 py-2">
+        <i class="bi bi-file-earmark-pdf-fill me-1"></i> Comprobante PDF
+      </a>
+      {% if folio_futura and folio_futura.saldo_pendiente > 0 %}
+      <button onclick="abrirModalAbonoOnline({{ folio_futura.saldo_pendiente }})" class="btn btn-success btn-sm fw-bold px-3 py-2">
+        <i class="bi bi-credit-card-fill me-1"></i> Pagar con WebPay
+      </button>
+      {% endif %}
     </div>
   </div>
 </div>

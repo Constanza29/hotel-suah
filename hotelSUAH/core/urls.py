@@ -45,4 +45,5 @@ urlpatterns = [
     path('api/folio-grupal-liquidar/', views.liquidar_folio_grupal_api, name='liquidar_folio_grupal'),
     path('api/personal/crear/', views.crear_personal_api, name='crear_personal_api'),
     path('api/recepcion/consultar-disponibilidad/', views.consultar_disponibilidad_recepcion_api, name='consultar_disponibilidad_recepcion'),
+    path('api/recepcion/confirmar-checkin/<str:codigo_reserva>/', views.confirmar_llegada_reserva_api, name='confirmar_llegada_reserva_api'),
 ]
